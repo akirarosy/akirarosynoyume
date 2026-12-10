@@ -516,5 +516,48 @@
     }
     new MutationObserver(sync).observe(H, { attributes: true, attributeFilter: ['class'] });
     sync();
+
+    /* 鼠标移到背景的月季上：花会再绽放一次（从花心向外重新描线 + 轻轻弹一下 + 一圈淡紫光） */
+    var NS = 'http://www.w3.org/2000/svg', roses = [], sig = null, mx = -1, my = -1, mraf = 0;
+    function calm() { return H.classList.contains('vt-calm') || (window.matchMedia && matchMedia('(prefers-reduced-motion:reduce)').matches); }
+    function build() {
+      var host = document.querySelector('.rbg'); roses = []; sig = null;
+      if (!host) return;
+      sig = host.querySelector('svg');
+      host.querySelectorAll('.sway').forEach(function (sw) {
+        if (sw.querySelectorAll('.pp.dr').length < 18) return;     /* 只要整朵的花，不要花苞 */
+        var w = document.createElementNS(NS, 'g');
+        w.setAttribute('style', 'transform-box:fill-box;transform-origin:50% 50%');
+        while (sw.firstChild) w.appendChild(sw.firstChild);
+        sw.appendChild(w);
+        roses.push({ w: w, paths: w.querySelectorAll('.dr'), inside: false, t: 0 });
+      });
+    }
+    function bloom(r) {
+      var n = r.paths.length;
+      r.w.animate([{ transform: 'scale(.88) rotate(-4deg)' }, { transform: 'scale(1.07) rotate(1deg)', offset: .55 }, { transform: 'scale(1) rotate(0deg)' }],
+        { duration: 1100, easing: 'cubic-bezier(.3,1.3,.5,1)' });
+      r.w.animate([{ filter: 'drop-shadow(0 0 0 rgba(159,118,222,0))' }, { filter: 'drop-shadow(0 0 16px rgba(159,118,222,.65))', offset: .4 }, { filter: 'drop-shadow(0 0 0 rgba(159,118,222,0))' }],
+        { duration: 1400 });
+      Array.prototype.forEach.call(r.paths, function (p, i) {
+        p.animate([{ strokeDashoffset: 1, opacity: 0 }, { strokeDashoffset: 0, opacity: 1 }],
+          { duration: 650, delay: (1 - i / n) * 420, easing: 'cubic-bezier(.45,.1,.2,1)', fill: 'backwards' });
+      });
+    }
+    function check() {
+      mraf = 0;
+      if (!shown || calm()) return;
+      var host = document.querySelector('.rbg');
+      if (!host || host.querySelector('svg') !== sig) build();
+      var now = performance.now();
+      roses.forEach(function (r) {
+        var b = r.w.getBoundingClientRect(); if (!b.width) return;
+        var dx = (mx - (b.left + b.width / 2)) / (b.width * .42), dy = (my - (b.top + b.height / 2)) / (b.height * .42);
+        var hit = dx * dx + dy * dy < 1;
+        if (hit && !r.inside && now - r.t > 1500) { r.t = now; bloom(r); }
+        r.inside = hit;
+      });
+    }
+    window.addEventListener('mousemove', function (e) { mx = e.clientX; my = e.clientY; if (!mraf) mraf = requestAnimationFrame(check); }, { passive: true });
   })();
 })();
