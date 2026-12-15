@@ -561,7 +561,7 @@ body[data-v="book"]::after{opacity:1}
 <div id="f-ccw"><label>聊天走哪里<select id="f-prov" style="width:100%;box-sizing:border-box;border:1px solid var(--line);border-radius:14px;background:var(--bg);padding:10px 12px;color:var(--ink)"><option value="">Anthropic 官方接口（用上面的密钥）</option><option value="cc">我的电脑 · claude -p（用订阅，电脑要开着）</option></select></label>
 <label>电脑转接地址<input id="f-ccurl" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="http://127.0.0.1:3457"></label>
 <label>转接口令<input id="f-cctok" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="启动窗口里显示的那串"></label>
-<small>只在电脑浏览器上用：先双击电脑里的「启动.bat」，窗口别关。联网搜索、图片、花费统计在这条路上没有。</small></div>
+<small>只在电脑浏览器上用：先双击电脑里的「启动.bat」，窗口别关。🌐 联网开关照常管用；图片、花费统计在这条路上没有。</small></div>
 <label>🦉 小后端地址（自动同步身体数据）<input id="f-surl" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://owl.xxx.workers.dev"></label>
 <label>🎮 英雄联盟 Riot ID（名字#标签，欧服）<input id="f-riot" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Diurnal Sect#0630"></label>
 <label>🎮 Steam ID（17 位数字）<input id="f-sid" inputmode="numeric" autocomplete="off" placeholder="76561198814202301"></label>
@@ -1874,12 +1874,12 @@ async function once(model,system,messages,max){
   if(!res.ok)throw new Error(await fail(res));
   var j=await res.json(),u=j.usage||{};addCost(model,u.input_tokens||0,u.cache_read_input_tokens||0,u.cache_creation_input_tokens||0,u.output_tokens||0,0);return j.content.map(function(c){return c.text||''}).join('')}
 /* 走电脑上的 claude -p（claude-p-pipeline + bridge.mjs 转接层）：只发最新一句，上下文由那边的会话自己记着 */
-async function ccStream(system,messages,onText){
+async function ccStream(system,messages,onText,opt){opt=opt||{};
   var u=(cfg.ccurl||'http://127.0.0.1:3457').replace(/\/+$/,''),lm=messages[messages.length-1],txt='',img=false;
   if(lm){if(typeof lm.content==='string')txt=lm.content;else(lm.content||[]).forEach(function(b){if(b.type==='text')txt+=(txt?'\n':'')+b.text;else if(b.type==='image')img=true})}
   if(img)txt+='\n（她发了图片，但这条通道暂时看不到图片。）';
   var res;
-  try{res=await fetch(u+'/chat',{method:'POST',headers:{'content-type':'application/json','x-bridge-token':cfg.cctok||''},body:JSON.stringify({chatId:'c'+((cur&&cur.id)||'x'),text:txt,system:system})})}
+  try{res=await fetch(u+'/chat',{method:'POST',headers:{'content-type':'application/json','x-bridge-token':cfg.cctok||''},body:JSON.stringify({chatId:'c'+((cur&&cur.id)||'x'),text:txt,system:system,web:!!opt.web})})}
   catch(e){throw new Error('连不上电脑上的转接层（'+u+'）。先在电脑上双击「启动.bat」，窗口别关；如果浏览器弹出"访问本地网络"的提问，选允许。')}
   if(res.status===401)throw new Error('转接口令不对：看一眼「启动.bat」窗口里显示的口令，粘贴到设置里。');
   if(!res.ok){var m='';try{m=(await res.json()).error||''}catch(e){}throw new Error('转接层出错（'+res.status+'）：'+m)}
@@ -1890,7 +1890,7 @@ async function ccStream(system,messages,onText){
       else if(ev.type==='error'){var er=String(ev.error||'');throw new Error(/ENOENT/.test(er)?'电脑上找不到 claude 命令：先安装 Claude Code 并登录，再重新双击「启动.bat」。':'电脑那边出错了：'+er)}}}
   return{text:out,tokens:0,cached:0,srcs:[],searches:0}}
 async function stream(model,system,messages,onText,opt){opt=opt||{};
-  if(opt.cc&&cfg.prov==='cc')return ccStream(system,messages,onText);
+  if(opt.cc&&cfg.prov==='cc')return ccStream(system,messages,onText,opt);
   var tools=[];if(opt.web)tools.push(Object.assign({type:'web_search_20250305',name:'web_search',max_uses:opt.uses||3},opt.domain?{allowed_domains:[opt.domain]}:{}));
   if(opt.tools)tools=tools.concat(opt.tools);
   var wc=withCache(system,messages),res=await fetch(URL_,{method:'POST',headers:hdr(),body:JSON.stringify(Object.assign({model:model,max_tokens:opt.max||4096,system:wc.sys,messages:wc.ms,stream:true},tools.length?{tools:tools}:{}))});
