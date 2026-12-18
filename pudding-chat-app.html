@@ -442,7 +442,7 @@ body[data-v="book"]::after{opacity:1}
 <h1 class="hello" id="hHello"></h1>
 <p class="lang" id="hLang"></p>
 <p class="sub" id="hSub"></p>
-<div class="wxrow"><div id="hWx"></div><button class="bal glass" id="hBal" aria-label="剩余用量"></button></div>
+<div class="wxrow"><div id="hWx"></div><button class="bal glass" id="hBal" aria-label="剩余用量"></button><button class="bal glass" id="hBalO" aria-label="GPT 余额" style="display:none"></button></div>
 <div class="plant glass" id="hPlant"></div>
 <div class="lbl">Continue · 继续聊</div>
 <div id="hCont"></div>
@@ -1893,31 +1893,53 @@ async function ccStream(system,messages,onText,opt){opt=opt||{};
 /* GPT（OpenAI 官方接口）：模型菜单里选到 gpt- 开头的就走这里。花费不记进上面的 Anthropic 余额 */
 function isGpt(){return /^gpt-/.test(MODELS[cfg.model]||'')}
 function chatReady(){return isGpt()?!!cfg.okey:!!(cfg.key||cfg.prov==='cc')}
-async function gptStream(model,system,messages,onText){
+async function gptStream(model,system,messages,onText,opt){opt=opt||{};
   if(!cfg.okey)throw new Error('还没填 OpenAI 密钥：点右上角设置，粘贴进「OpenAI 密钥」。');
-  var ms=[{role:'developer',content:system}].concat(messages.map(function(m){
+  var input=messages.map(function(m){
     if(typeof m.content==='string')return{role:m.role,content:m.content};
-    return{role:m.role,content:(m.content||[]).map(function(b){return b.type==='image'?{type:'image_url',image_url:{url:'data:'+b.source.media_type+';base64,'+b.source.data}}:{type:'text',text:b.text||''}})}}));
-  var res;
-  try{res=await fetch('https://api.openai.com/v1/chat/completions',{method:'POST',headers:{'content-type':'application/json','authorization':'Bearer '+cfg.okey},body:JSON.stringify({model:model,messages:ms,max_completion_tokens:16000,stream:true,stream_options:{include_usage:true}})})}
-  catch(e){ // 密钥错的时候 OpenAI 不给跨域头，浏览器只会说"连不上"：再问一次 /v1/models 分清是哪种
-    var st=0;try{st=(await fetch('https://api.openai.com/v1/models',{headers:{authorization:'Bearer '+cfg.okey}})).status}catch(x){}
-    throw new Error(st===401?'OpenAI 密钥不对或已失效，去设置里重新粘贴。':st===200?'密钥没问题，但 OpenAI 拒绝了这次请求：多半是账户没余额，或这个模型还没对你开放。':'连不上 OpenAI，检查一下网络。')}
-  if(!res.ok){var j={};try{j=(await res.json()).error||{}}catch(e){}
-    if(res.status===401)throw new Error('OpenAI 密钥不对或已失效，去设置里重新粘贴。');
-    if(/insufficient_quota/.test((j.code||'')+(j.type||'')))throw new Error('OpenAI 账户没余额了，去 platform.openai.com 的 Billing 页充值。');
-    if(res.status===429)throw new Error('请求太频繁，等一会儿再试。');
-    throw new Error('OpenAI 出错了（'+res.status+'）：'+(j.message||''))}
-  var rd=res.body.getReader(),dec=new TextDecoder(),buf='',out='',tokens=0,cached=0;
-  for(;;){var r=await rd.read();if(r.done)break;buf+=dec.decode(r.value,{stream:true});var ls=buf.split('\n');buf=ls.pop();
-    for(var i=0;i<ls.length;i++){if(ls[i].indexOf('data: ')!==0||ls[i].indexOf('[DONE]')===6)continue;var ev;try{ev=JSON.parse(ls[i].slice(6))}catch(e){continue}
-      if(ev.error)throw new Error('OpenAI 出错了：'+(ev.error.message||''));
-      var d=ev.choices&&ev.choices[0]&&ev.choices[0].delta;if(d&&d.content){out+=d.content;onText(out)}
-      if(ev.usage){tokens=ev.usage.prompt_tokens||0;cached=(ev.usage.prompt_tokens_details&&ev.usage.prompt_tokens_details.cached_tokens)||0}}}
+    return{role:m.role,content:(m.content||[]).map(function(b){return b.type==='image'?{type:'input_image',image_url:'data:'+b.source.media_type+';base64,'+b.source.data}:{type:'input_text',text:b.text||''}})}});
+  var tools=[];if(opt.web)tools.push({type:'web_search'});
+  (opt.tools||[]).forEach(function(t){tools.push({type:'function',name:t.name,description:t.description,parameters:t.input_schema,strict:false})});
+  var out='',tokens=0,cached=0,srcs=[],searches=0;
+  function addSrc(u,t){if(u&&/^https?:/.test(u)&&!srcs.some(function(x){return x.u===u}))srcs.push({u:u,t:(t||u).slice(0,60)})}
+  for(var round=0;round<5;round++){
+    var body={model:model,instructions:system,input:input,max_output_tokens:16000,stream:true,store:false,include:['reasoning.encrypted_content']};
+    if(tools.length)body.tools=tools;
+    var res;
+    try{res=await fetch('https://api.openai.com/v1/responses',{method:'POST',headers:{'content-type':'application/json','authorization':'Bearer '+cfg.okey},body:JSON.stringify(body)})}
+    catch(e){ // 密钥错的时候 OpenAI 不给跨域头，浏览器只会说"连不上"：再问一次 /v1/models 分清是哪种
+      var st=0;try{st=(await fetch('https://api.openai.com/v1/models',{headers:{authorization:'Bearer '+cfg.okey}})).status}catch(x){}
+      throw new Error(st===401?'OpenAI 密钥不对或已失效，去设置里重新粘贴。':st===200?'密钥没问题，但 OpenAI 拒绝了这次请求：多半是账户没余额，或这个模型还没对你开放。':'连不上 OpenAI，检查一下网络。')}
+    if(!res.ok){var j={};try{j=(await res.json()).error||{}}catch(e){}
+      if(res.status===401)throw new Error('OpenAI 密钥不对或已失效，去设置里重新粘贴。');
+      if(/insufficient_quota/.test((j.code||'')+(j.type||'')))throw new Error('OpenAI 账户没余额了，去 platform.openai.com 的 Billing 页充值。');
+      if(res.status===429)throw new Error('请求太频繁，等一会儿再试。');
+      throw new Error('OpenAI 出错了（'+res.status+'）：'+(j.message||''))}
+    var rd=res.body.getReader(),dec=new TextDecoder(),buf='',items=[],calls=[],nSearch=0,sep=out&&!/\n$/.test(out)?'\n\n':'',ended=false;
+    for(;;){var r=await rd.read();if(r.done)break;buf+=dec.decode(r.value,{stream:true});var ls=buf.split('\n');buf=ls.pop();
+      for(var i=0;i<ls.length;i++){if(ls[i].indexOf('data: ')!==0)continue;var ev;try{ev=JSON.parse(ls[i].slice(6))}catch(e){continue}
+        if(ev.type==='response.output_text.delta'||ev.type==='response.refusal.delta'){out+=sep+ev.delta;sep='';onText(out)}
+        else if(ev.type==='response.output_item.added'&&ev.item){
+          if(ev.item.type==='web_search_call'){if(opt.onSearch)opt.onSearch()}
+          else if(ev.item.type==='function_call'&&opt.onToolStart)opt.onToolStart(ev.item.name)}
+        else if(ev.type==='response.output_item.done'&&ev.item){var it=ev.item;items.push(it);
+          if(it.type==='function_call')calls.push(it);
+          else if(it.type==='web_search_call'){if(!it.action||it.action.type==='search'){searches++;nSearch++}}
+          else if(it.type==='message')(it.content||[]).forEach(function(c){(c.annotations||[]).forEach(function(a){if(a.type==='url_citation')addSrc(a.url,a.title)})})}
+        else if(ev.type==='response.completed'||ev.type==='response.incomplete'){ended=true;var u=(ev.response&&ev.response.usage)||{};
+          tokens=u.input_tokens||0;cached=(u.input_tokens_details&&u.input_tokens_details.cached_tokens)||0;addCostGpt(model,u,nSearch)}
+        else if(ev.type==='response.failed'){throw new Error('OpenAI 出错了：'+(((ev.response||{}).error||{}).message||''))}
+        else if(ev.type==='error'){throw new Error('OpenAI 出错了：'+(ev.message||(ev.error&&ev.error.message)||''))}}}
+    if(!ended)throw new Error('GPT 的回复中途断了，再发一次试试。');
+    if(!calls.length||!opt.onTool||round>=4)break;
+    // 用了技能工具：在这台设备上跑完，连同它刚才的思考记录一起交回去，让它接着写
+    input=input.concat(items);
+    for(var q=0;q<calls.length;q++){var rs;try{rs=String(await opt.onTool(calls[q].name,JSON.parse(calls[q].arguments||'{}')))}catch(e){rs='出错了：'+(e.message||e)}
+      input.push({type:'function_call_output',call_id:calls[q].call_id,output:rs})}}
   if(!out)throw new Error('GPT 这次没有回出文字，再发一次试试。');
-  return{text:out,tokens:tokens,cached:cached,srcs:[],searches:0}}
+  return{text:out,tokens:tokens,cached:cached,srcs:srcs.slice(0,5),searches:searches}}
 async function stream(model,system,messages,onText,opt){opt=opt||{};
-  if(/^gpt-/.test(model))return gptStream(model,system,messages,onText);
+  if(/^gpt-/.test(model))return gptStream(model,system,messages,onText,opt);
   if(opt.cc&&cfg.prov==='cc')return ccStream(system,messages,onText,opt);
   var tools=[];if(opt.web)tools.push(Object.assign({type:'web_search_20250305',name:'web_search',max_uses:opt.uses||3},opt.domain?{allowed_domains:[opt.domain]}:{}));
   if(opt.tools)tools=tools.concat(opt.tools);
@@ -3597,7 +3619,26 @@ var PRICE={'claude-haiku-5-5':[0.1,0.5],'claude-sonnet-5-5':[2,10],'claude-opus-
 function addCost(model,inp,cr,cw,out,srch){
   var p=PRICE[model]||[4,20],c=(inp*p[0]+cr*p[0]*.1+cw*p[0]*1.25+out*p[1])/1e6+(srch||0)*.01;
   cfg.spent=(cfg.spent||0)+c;save('pc_cfg',cfg);renderBal()}
+/* GPT 的余额单独记：[输入, 缓存输入, 输出] 美元/百万 token（2026-12 官网价） */
+var OPRICE={'gpt-5.6-sol':[5,.5,30],'gpt-6.3-astra':[8,.4,40]};
+function addCostGpt(model,u,srch){
+  var p=OPRICE[model]||[8,.5,40],d=u.input_tokens_details||{},cr=d.cached_tokens||0,cw=d.cache_write_tokens||0;
+  cfg.ospent=(cfg.ospent||0)+(Math.max(0,(u.input_tokens||0)-cr-cw)*p[0]+cr*p[1]+cw*p[0]*1.25+(u.output_tokens||0)*p[2])/1e6+(srch||0)*.01;save('pc_cfg',cfg);renderBal()}
+function renderBalGpt(){
+  var el=$('hBalO');if(!el)return;
+  if(!cfg.okey&&!cfg.obudget){el.style.display='none';return}
+  el.style.display='';
+  if(!cfg.obudget){el.className='bal glass';el.innerHTML='<b>$ ?</b><small>填 GPT<br>余额</small>';return}
+  var rem=Math.max(0,cfg.obudget-(cfg.ospent||0)),pc=Math.round(rem/cfg.obudget*100);
+  el.className='bal glass'+(pc<20?' low':'');
+  el.innerHTML='<b>$'+rem.toFixed(2)+'</b><small>GPT '+pc+'%</small><i><span style="width:'+pc+'%"></span></i>'}
+$('hBalO').onclick=function(){
+  var v=prompt('OpenAI 账户里现在还剩多少美元？\n（看 platform.openai.com 的 Billing 页填进来，之后按每次用量往下扣，是估算）',cfg.obudget?(Math.max(0,cfg.obudget-(cfg.ospent||0))).toFixed(2):'5');
+  if(v==null)return;var n=parseFloat(String(v).replace(/[^0-9.]/g,''));
+  if(!(n>0)){toast('没看懂这个数字',1600);return}
+  cfg.obudget=n;cfg.ospent=0;save('pc_cfg',cfg);renderBal();toast('记下了：$'+n.toFixed(2),1600)};
 function renderBal(){
+  renderBalGpt();
   var el=$('hBal');if(!el)return;
   if(!cfg.budget){el.className='bal glass';el.innerHTML='<b>$ ?</b><small>点我填<br>余额</small>';return}
   var rem=Math.max(0,cfg.budget-(cfg.spent||0)),pc=Math.round(rem/cfg.budget*100);
@@ -3881,7 +3922,7 @@ $('msheet').addEventListener('click',function(e){if(e.target===this)closeMem()})
 $('mok').onclick=function(){cfg.memory=$('f-memory').value;mem.main=$('f-main').value.trim();mem.diary=$('f-diary').value.trim();saveMem();saveAll();closeMem();toast('记住啦 📒')};
 $('memBtn').onclick=openMem;
 msgs.addEventListener('click',function(e){if(e.target.closest('.msg.bot .av'))openMem()});
-$('ok').onclick=function(){cfg.key=$('f-key').value.trim();cfg.okey=$('f-okey').value.trim();cfg.prov=$('f-prov').value;cfg.ccurl=$('f-ccurl').value.trim().replace(/\/+$/,'');cfg.cctok=$('f-cctok').value.trim();cfg.sync={url:$('f-surl').value.trim().replace(/\/+$/,''),token:$('f-stok').value.trim()};setTimeout(function(){syncHealth(true)},50);cfg.persona=$('f-persona').value;cfg.cyc=Object.assign(cfg.cyc||{},{start:$('f-cycs').value||'',len:+$('f-cycl').value||0,dur:+$('f-cycd').value||0});cfg.name=$('f-name').value.trim();cfg.aiNote=$('f-note').checked;cfg.riot=$('f-riot').value.trim();cfg.sid=$('f-sid').value.trim();cfg.wfx=$('f-wfx').value;saveAll();closeSheet();toast('已保存');renderHome()};
+$('ok').onclick=function(){cfg.key=$('f-key').value.trim();cfg.okey=$('f-okey').value.trim();setTimeout(renderBal,0);cfg.prov=$('f-prov').value;cfg.ccurl=$('f-ccurl').value.trim().replace(/\/+$/,'');cfg.cctok=$('f-cctok').value.trim();cfg.sync={url:$('f-surl').value.trim().replace(/\/+$/,''),token:$('f-stok').value.trim()};setTimeout(function(){syncHealth(true)},50);cfg.persona=$('f-persona').value;cfg.cyc=Object.assign(cfg.cyc||{},{start:$('f-cycs').value||'',len:+$('f-cycl').value||0,dur:+$('f-cycd').value||0});cfg.name=$('f-name').value.trim();cfg.aiNote=$('f-note').checked;cfg.riot=$('f-riot').value.trim();cfg.sid=$('f-sid').value.trim();cfg.wfx=$('f-wfx').value;saveAll();closeSheet();toast('已保存');renderHome()};
 $('tidy').onclick=async function(){
   var b=$('tidy');
   if(!cfg.key){alert('先在设置里填 API 密钥。');return}
@@ -3947,7 +3988,7 @@ function syMerge(L,R,B){
     rivalSeen:uArr,saleSeen:uArr,fwShown:uArr,diaryOld:function(l,r){return uArr(l,r).slice(-20)},
     lastTs:function(l,r){return Math.max(l||0,r||0)||undefined},
     health:function(l,r){return(!l||(r&&(r.t||0)>(l.t||0)))?r:l}});
-  var cfg2=mObj(L.cfg,R.cfg,B.cfg||{},{spent:function(l,r,b){b=b||0;return Math.max(0,b+((l||0)-b)+((r||0)-b))}});
+  var cfg2=mObj(L.cfg,R.cfg,B.cfg||{},{spent:function(l,r,b){b=b||0;return Math.max(0,b+((l||0)-b)+((r||0)-b))},ospent:function(l,r,b){b=b||0;return Math.max(0,b+((l||0)-b)+((r||0)-b))}});
   var books2=mById(L.books,R.books,del.b,function(a,b){var nw=(a.upd||0)>=(b.upd||0)?a:b,c=Object.assign({},nw);c.chat=mMsgs(a.chat,b.chat);c.sums=Object.assign({},b.sums,a.sums);var t=(a.talkUpTo||0)>=(b.talkUpTo||0)?a:b;c.talkSum=t.talkSum;c.talkUpTo=t.talkUpTo;return c}).sort(function(a,b){return(b.added||0)-(a.added||0)});
   return{convs:convs2,mem:mem2,cfg:cfg2,books:books2,del:del}}
 function syCollect(){var c={};Object.keys(cfg).forEach(function(k){if(!SY_SKIP[k])c[k]=cfg[k]});return cp({convs:convs,mem:mem,cfg:c,books:books,del:SY.del})}
