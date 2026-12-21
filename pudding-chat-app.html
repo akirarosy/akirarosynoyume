@@ -559,10 +559,11 @@ body[data-v="book"]::after{opacity:1}
 <label>你的名字（问候语里会用）<input id="f-name" autocomplete="off" placeholder="例如：Rosy"></label>
 <label>API 密钥<input id="f-key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="sk-ant-…"></label>
 <label>OpenAI 密钥（只有选 GPT 模型时用）<input id="f-okey" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="sk-…"></label>
-<div id="f-ccw"><label>聊天走哪里<select id="f-prov" style="width:100%;box-sizing:border-box;border:1px solid var(--line);border-radius:14px;background:var(--bg);padding:10px 12px;color:var(--ink)"><option value="">Anthropic 官方接口（用上面的密钥）</option><option value="cc">我的电脑 · claude -p（用订阅，电脑要开着）</option></select></label>
+<div id="f-ccw"><label>聊天走哪里<select id="f-prov" style="width:100%;box-sizing:border-box;border:1px solid var(--line);border-radius:14px;background:var(--bg);padding:10px 12px;color:var(--ink)"><option value="">Anthropic 官方接口（用上面的密钥）</option><option value="cc">我的电脑 · Claude Code（用订阅，电脑要开着）</option><option value="codex">我的电脑 · Codex（用 ChatGPT 订阅，电脑要开着）</option></select></label>
 <label>电脑转接地址<input id="f-ccurl" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="http://127.0.0.1:3457"></label>
 <label>转接口令<input id="f-cctok" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="启动窗口里显示的那串"></label>
-<small>先双击电脑里的「启动.bat」，窗口别关；手机上用还要开 Tailscale。🌐 联网开关照常管用；图片、花费统计在这条路上没有。</small></div>
+<div id="f-codexbox" hidden><div class="row2"><button class="ghost" id="f-cstat" type="button">检查 Codex</button><button class="ghost" id="f-clogin" type="button">登录 ChatGPT</button></div><small id="f-cmsg" style="display:block;margin:2px 0 8px;color:var(--mute)"></small><div id="f-clogininfo" hidden style="margin:4px 0 10px;padding:10px 12px;border:1px solid var(--line);border-radius:12px"></div></div>
+<small>先双击电脑里的「启动.bat」，窗口别关；手机上用还要开 Tailscale。Claude Code 和 Codex 共用这个地址与口令。🌐 联网开关照常管用。</small></div>
 <label>🦉 小后端地址（自动同步身体数据）<input id="f-surl" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://owl.xxx.workers.dev"></label>
 <label>🎮 英雄联盟 Riot ID（名字#标签，欧服）<input id="f-riot" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Diurnal Sect#0630"></label>
 <label>🎮 Steam ID（17 位数字）<input id="f-sid" inputmode="numeric" autocomplete="off" placeholder="76561198814202301"></label>
@@ -609,7 +610,26 @@ body[data-v="book"]::after{opacity:1}
 <details class="cards-d" open><summary>🕰️ 现在（会过期的近况，<span id="f-nn">0</span> 条）· 猫头鹰自己记、自己续、到期会问你一句</summary><div id="f-nlist"></div></details>
 <details class="cards-d"><summary>记忆卡片（<span id="f-cn">0</span> 张）· 平时不发送，聊到相关的事才会浮现</summary><div id="f-clist"></div></details>
 <button class="ghost" id="pack">现在就整理当前对话</button>
+<button class="ghost" id="impBtn">📥 导入 ChatGPT 聊天记录</button>
 <div class="row2"><button class="ghost" id="mclose">取消</button><button class="send" id="mok">保存</button></div>
+</div></div>
+<div class="sheet" id="isheet" hidden><div class="panel cp-pop">
+<style>#isheet input[type=checkbox]{width:auto!important;height:auto!important;display:inline-block!important;margin:4px 0 0!important;flex:none}#isheet label.ck,#isheet label.cd{display:flex!important;flex-direction:row!important;align-items:flex-start;gap:10px;text-align:left}#isheet label.ck span,#isheet label.cd span{flex:1;min-width:0;color:var(--ink)}</style>
+<h2>📥 导入 ChatGPT 聊天记录</h2>
+<p class="hint" style="margin-top:-6px">AI 先从你说过的话里挑出值得长期记住的事，每条都带你的原话。你逐条确认，收下的才会变成记忆卡片。聊天内容会发给你选的模型来读，不经过别处。</p>
+<p class="hint" id="i-need" hidden>先在设置里填 Claude 或 OpenAI 的密钥，才能让 AI 来挑。</p>
+<div id="i-body">
+<label>ChatGPT 导出文件（zip，或解压后的 conversations.json，可多选）<input type="file" id="i-file" accept=".zip,.json" multiple></label>
+<label>用哪个模型<select id="i-model" style="width:100%;box-sizing:border-box;border:1px solid var(--line);border-radius:14px;background:var(--bg);padding:10px 12px;color:var(--ink)"></select></label>
+<label>处理范围<select id="i-range" style="width:100%;box-sizing:border-box;border:1px solid var(--line);border-radius:14px;background:var(--bg);padding:10px 12px;color:var(--ink)"><option value="0">全部对话</option><option value="500">最近 500 段</option><option value="100">最近 100 段</option><option value="30">最近 30 段（先试试）</option></select></label>
+<label class="ck"><input type="checkbox" id="i-ai" checked> <span>ChatGPT 的回复只给 AI 看开头（省钱，记忆主要在你说的话里）</span></label>
+<p class="hint" id="i-info"></p>
+<button class="send" id="i-go" disabled>开始挑记忆</button>
+<p class="hint" id="i-prog"></p>
+<div id="i-list"></div>
+<div id="i-actions" hidden><div class="row2"><button class="ghost" id="i-all">全选</button><button class="ghost" id="i-none">全不选</button></div><button class="send" id="i-ok">收下选中的</button></div>
+</div>
+<div class="row2"><button class="ghost" id="i-close">关闭</button></div>
 </div></div>
 <!-- 焦糖布丁 caramel-pudding / island，作者 wave2234，MIT 协议，原文如下：
 MIT License
@@ -1890,9 +1910,56 @@ async function ccStream(system,messages,onText,opt){opt=opt||{};
       if(ev.type==='text'){out+=ev.text;onText(out)}
       else if(ev.type==='error'){var er=String(ev.error||'');throw new Error(/ENOENT/.test(er)?'电脑上找不到 claude 命令：先安装 Claude Code 并登录，再重新双击「启动.bat」。':'电脑那边出错了：'+er)}}}
   return{text:out,tokens:0,cached:0,srcs:[],searches:0}}
+/* Codex app-server（ChatGPT 订阅）：仍经过同一个本机转接层，登录令牌不会进网页 */
+var codexModels=[],codexModelsPromise=null;
+function bridgeInfo(fromForm){
+  var u=fromForm&&$('f-ccurl')?$('f-ccurl').value.trim():(cfg.ccurl||'http://127.0.0.1:3457');
+  var tok=fromForm&&$('f-cctok')?$('f-cctok').value.trim():(cfg.cctok||'');
+  return{u:(u||'http://127.0.0.1:3457').replace(/\/+$/,''),tok:tok}}
+async function codexFetch(path,opt,fromForm){var b=bridgeInfo(fromForm),o=Object.assign({},opt||{}),h=Object.assign({},o.headers||{}, {'x-bridge-token':b.tok});o.headers=h;return fetch(b.u+path,o)}
+async function loadCodexModels(force,fromForm){
+  if(codexModels.length&&!force)return codexModels;
+  if(codexModelsPromise&&!force)return codexModelsPromise;
+  codexModelsPromise=(async function(){
+    var r;try{r=await codexFetch('/codex/models',{},fromForm)}catch(e){throw new Error('连不上电脑上的 Codex 转接层。')}
+    var j={};try{j=await r.json()}catch(e){}
+    if(r.status===401)throw new Error('转接口令不对。');
+    if(!r.ok)throw new Error(j.error||('Codex 状态读取失败（'+r.status+'）'));
+    codexModels=(j.models||[]).filter(function(m){return m&&(m.id||m.model)});
+    if(!cfg.cmodel&&codexModels.length){var d=codexModels.find(function(m){return m.isDefault})||codexModels[0];cfg.cmodel=d.id||d.model;saveAll()}
+    return codexModels
+  })();
+  try{return await codexModelsPromise}finally{codexModelsPromise=null}}
+function codexSkillPayload(){return(mem.skills||[]).filter(function(s){return s.on}).map(function(s){return{name:s.name,description:s.desc||'',files:s.files||{}}})}
+function codexUsage(u){if(!u)return 0;return u.totalTokens||u.total_tokens||u.total||u.inputTokens||u.input_tokens||0}
+async function codexStream(system,messages,onText,opt){opt=opt||{};
+  var clean=[],images=[];
+  (messages||[]).forEach(function(m){var txt='';
+    if(typeof m.content==='string')txt=m.content;else(m.content||[]).forEach(function(b){
+      if(b.type==='text')txt+=(txt?'\n':'')+(b.text||'');
+      else if(b.type==='image'&&b.source&&b.source.data)images.push({mediaType:b.source.media_type||'image/jpeg',data:b.source.data})});
+    clean.push({role:m.role,text:txt})});
+  var lm=clean[clean.length-1]||{text:''},b=bridgeInfo(),res;
+  try{res=await fetch(b.u+'/codex/chat',{method:'POST',headers:{'content-type':'application/json','x-bridge-token':b.tok},body:JSON.stringify({chatId:'p'+((cur&&cur.id)||'x'),text:lm.text,system:system,web:!!opt.web,model:cfg.cmodel||'',effort:cfg.ceffort||'',messages:clean,images:images,skills:codexSkillPayload()})})}
+  catch(e){throw new Error('连不上电脑上的 Codex 转接层（'+b.u+'）。先双击「启动.bat」，电脑上用也要允许浏览器访问本地网络。')}
+  if(res.status===401)throw new Error('转接口令不对：把「启动.bat」窗口里的口令重新粘贴到设置。');
+  if(!res.ok){var j={};try{j=await res.json()}catch(e){}throw new Error(j.error||('Codex 转接层出错（'+res.status+'）'))}
+  var rd=res.body.getReader(),dec=new TextDecoder(),buf='',out='',tokens=0,searches=0,ended=false;
+  for(;;){var r=await rd.read();if(r.done)break;buf+=dec.decode(r.value,{stream:true});var events=buf.split('\n\n');buf=events.pop();
+    for(var i=0;i<events.length;i++){var line=events[i].split('\n').find(function(x){return x.indexOf('data: ')===0});if(!line)continue;var ev;try{ev=JSON.parse(line.slice(6))}catch(e){continue}
+      if(ev.type==='text'){out+=ev.text||'';onText(out)}
+      else if(ev.type==='search'){searches++;if(opt.onSearch)opt.onSearch()}
+      else if(ev.type==='done'){ended=true;tokens=codexUsage(ev.usage)}
+      else if(ev.type==='error'){var er=String(ev.error||'Codex 出错了');
+        if(/找不到 codex|CODEX_NOT_FOUND/i.test(er))throw new Error('电脑上还没有 Codex CLI：先安装 Codex CLI，再在设置里点「登录 ChatGPT」。');
+        if(/unauthorized|not logged|login|认证|登录/i.test(er))throw new Error('Codex 还没登录 ChatGPT：打开设置，点「登录 ChatGPT」。');
+        throw new Error('Codex 那边出错了：'+er)}}}
+  if(!ended&&!out)throw new Error('Codex 的回复中途断了，再发一次试试。');
+  return{text:out,tokens:tokens,cached:0,srcs:[],searches:searches}}
 /* GPT（OpenAI 官方接口）：模型菜单里选到 gpt- 开头的就走这里。花费不记进上面的 Anthropic 余额 */
 function isGpt(){return /^gpt-/.test(MODELS[cfg.model]||'')}
-function chatReady(){return isGpt()?!!cfg.okey:!!(cfg.key||cfg.prov==='cc')}
+function isCodex(){return cfg.prov==='codex'}
+function chatReady(){if(isCodex())return !!(cfg.cctok&&(cfg.ccurl||'http://127.0.0.1:3457'));return isGpt()?!!cfg.okey:!!(cfg.key||cfg.prov==='cc')}
 async function gptStream(model,system,messages,onText,opt){opt=opt||{};
   if(!cfg.okey)throw new Error('还没填 OpenAI 密钥：点右上角设置，粘贴进「OpenAI 密钥」。');
   var input=messages.map(function(m){
@@ -1939,6 +2006,7 @@ async function gptStream(model,system,messages,onText,opt){opt=opt||{};
   if(!out)throw new Error('GPT 这次没有回出文字，再发一次试试。');
   return{text:out,tokens:tokens,cached:cached,srcs:srcs.slice(0,5),searches:searches}}
 async function stream(model,system,messages,onText,opt){opt=opt||{};
+  if(opt.cc&&cfg.prov==='codex')return codexStream(system,messages,onText,opt);
   if(/^gpt-/.test(model))return gptStream(model,system,messages,onText,opt);
   if(opt.cc&&cfg.prov==='cc')return ccStream(system,messages,onText,opt);
   var tools=[];if(opt.web)tools.push(Object.assign({type:'web_search_20250305',name:'web_search',max_uses:opt.uses||3},opt.domain?{allowed_domains:[opt.domain]}:{}));
@@ -2087,7 +2155,7 @@ async function send(t,thought){
   var um={role:'user',content:t,ts:Date.now()};if(thought)um.thought=thought;if(imgs.length)um.imgs=imgs.map(function(x){return x.thumb});
   add('me',meHtml(um),true,um.ts); // 自己的话马上出现
   var tb0=Date.now(),w=add('','<span class="dots"><span></span><span></span><span></span></span>',true,tb0),got=false;
-  islShow('Claude 思考中…');
+  islShow(isCodex()?'Codex 思考中…':'Claude 思考中…');
   try{await Promise.race([syncHealth(),new Promise(function(r){setTimeout(r,2500)})])}catch(e){}
   try{await Promise.race([liveRefresh(),new Promise(function(r){setTimeout(r,2500)})])}catch(e){}
   var nk={key:'',text:'',gt:0};try{
@@ -2254,19 +2322,31 @@ $('thumbs').addEventListener('click',function(e){var b=e.target.closest('button'
 
 /* 模型选择 */
 var mpop=$('mpop');
-function syncModel(){$('mname').textContent=MI[cfg.model].n}
+function syncModel(){
+  if(isCodex()){
+    var m=codexModels.find(function(x){return(x.id||x.model)===cfg.cmodel});
+    $('mname').textContent=m?(m.displayName||m.id||m.model):'Codex · 自动';
+    if(!codexModels.length&&cfg.cctok)loadCodexModels(false).then(syncModel).catch(function(){});
+    return}
+  $('mname').textContent=MI[cfg.model].n}
 function setModel(i){cfg.model=i;saveAll();syncModel()}
-function buildMenu(){mpop.innerHTML=MI.map(function(m,i){return'<button role="menuitem" data-i="'+i+'"'+(i===cfg.model?' class="on"':'')+'>'+m.n+'<small>'+m.d+'</small></button>'}).join('')}
+function setCodexModel(i){var m=codexModels[i];if(!m)return;cfg.cmodel=m.id||m.model;cfg.ceffort=m.defaultReasoningEffort||'';saveAll();syncModel()}
+function buildMenu(){
+  if(isCodex()){
+    if(!codexModels.length){mpop.innerHTML='<button role="menuitem" disabled>Codex 模型还没读到<small>检查电脑转接层和登录状态</small></button>';return}
+    mpop.innerHTML=codexModels.map(function(m,i){var id=m.id||m.model,d=m.defaultReasoningEffort?('默认思考：'+m.defaultReasoningEffort):'使用模型默认思考强度';return'<button role="menuitem" data-ci="'+i+'"'+(id===cfg.cmodel?' class="on"':'')+'>'+esc(m.displayName||id)+'<small>'+esc(d)+'</small></button>'}).join('');return}
+  mpop.innerHTML=MI.map(function(m,i){return'<button role="menuitem" data-i="'+i+'"'+(i===cfg.model?' class="on"':'')+'>'+m.n+'<small>'+m.d+'</small></button>'}).join('')}
 async function closeMenu(){if(mpop.hidden)return;await CaramelPudding.out(mpop,'hide')}
-$('mchip').onclick=function(e){
+$('mchip').onclick=async function(e){
   e.stopPropagation();
   if(!mpop.hidden){closeMenu();return}
+  if(isCodex())try{await loadCodexModels(false)}catch(err){toast(err.message||'Codex 模型读取失败',2600)}
   buildMenu();mpop.hidden=false;
   var r=this.getBoundingClientRect();
   mpop.style.left=Math.max(12,Math.min(r.left,innerWidth-mpop.offsetWidth-12))+'px';
   mpop.style.bottom=(innerHeight-r.top+8)+'px';
   CaramelPudding.menu(mpop,r.left+r.width/2,r.top)};
-mpop.addEventListener('click',function(e){var b=e.target.closest('button');if(!b)return;setModel(+b.dataset.i);closeMenu()});
+mpop.addEventListener('click',function(e){var b=e.target.closest('button');if(!b||b.disabled)return;if(b.dataset.ci!=null)setCodexModel(+b.dataset.ci);else if(b.dataset.i!=null)setModel(+b.dataset.i);closeMenu()});
 document.addEventListener('click',function(e){if(!mpop.hidden&&!mpop.contains(e.target))closeMenu()});
 
 /* 主页 / 聊天 */
@@ -3029,7 +3109,7 @@ async function bsend(){
   add('me',esc(t),true,um.ts,box);if(reading()){$('bRead').classList.remove('chatmin');syncSplit();box.scrollTop=box.scrollHeight}inp2.value='';inp2.style.height='auto';
   busy=true;$('bsend').disabled=true;
   var tb=Date.now(),w=add('','<span class="dots"><span></span><span></span><span></span></span>',true,tb,box),got=false;
-  islShow('Claude 思考中…');
+  islShow(isCodex()?'Codex 思考中…':'Claude 思考中…');
   try{
     if(!(await ensureSums()))throw new Error('已取消。');
     var arr=b.chat.slice(Math.max(b.talkUpTo,b.chat.length-40)).map(function(m){return{role:m.role,content:m.content||'（空）'}});
@@ -3908,10 +3988,172 @@ $('pack').onclick=async function(){
   $('f-main').value=mem.main||'';$('f-diary').value=mem.diary||'';renderCards();
   toast(ok?'整理好了':'这次没整理成功',2000)};
 
+/* 导入 ChatGPT 聊天记录 → 记忆卡片（AI 先挑候选，每条带原话出处，你逐条审核后才收进去） */
+var IMP={convs:[],chunks:[],cands:[],busy:false,stop:false,shown:0};
+function impParse(data){
+  var out=[];
+  (Array.isArray(data)?data:[]).forEach(function(c){
+    if(!c||!c.mapping)return;
+    var chain=[],id=c.current_node,guard=0;
+    while(id&&c.mapping[id]&&guard++<20000){chain.push(c.mapping[id]);id=c.mapping[id].parent}
+    chain.reverse();
+    var ms=[];
+    chain.forEach(function(n){var m=n.message;if(!m||!m.author)return;var r=m.author.role;if(r!=='user'&&r!=='assistant')return;
+      if(m.metadata&&m.metadata.is_visually_hidden_from_conversation)return;
+      var ct=m.content||{},t='';
+      if(Array.isArray(ct.parts))t=ct.parts.filter(function(x){return typeof x==='string'}).join('\n');
+      else if(typeof ct.text==='string'&&ct.content_type==='text')t=ct.text;
+      t=t.trim();if(t)ms.push({r:r,t:t})});
+    if(ms.some(function(x){return x.r==='user'}))out.push({title:String(c.title||'（无标题）').slice(0,40),ts:Math.round((c.create_time||c.update_time||0)*1000),ms:ms})});
+  return out}
+async function impRead(files){
+  var all=[];
+  for(var i=0;i<files.length;i++){var f=files[i];
+    if(/\.zip$/i.test(f.name)){
+      var buf;try{buf=await f.arrayBuffer()}catch(e){throw new Error('这个压缩包太大，浏览器读不动。先在电脑上解压，再选里面的 conversations.json（有好几个 conversations-000.json 之类的就一起选）。')}
+      var z;try{z=await unzip(buf)}catch(e){throw new Error('压缩包打不开。先在电脑上解压，再选里面的 conversations.json。')}
+      var names=z.names.filter(function(n){return/(^|\/)conversations(-\d+)?\.json$/i.test(n)});
+      if(!names.length)throw new Error('压缩包里没找到 conversations.json。');
+      for(var k=0;k<names.length;k++){var d=await z.read(names[k]);all=all.concat(impParse(JSON.parse(new TextDecoder().decode(d))))}}
+    else{var tx;try{tx=await f.text()}catch(e){throw new Error('「'+f.name+'」太大，浏览器读不动。')}
+      all=all.concat(impParse(JSON.parse(tx)))}}
+  return all.sort(function(a,b){return a.ts-b.ts})}
+function impDate(ts){return ts?new Date(ts).toLocaleDateString('zh-CN',{year:'numeric',month:'numeric',day:'numeric'}):'日期不详'}
+function impNorm(s){return String(s||'').replace(/\s+/g,'')}
+function impChunks(convs,aiLen){
+  var LIM=12000,chunks=[],cur={text:'',src:[]};
+  function push(){if(cur.text)chunks.push(cur);cur={text:'',src:[]}}
+  convs.forEach(function(c){
+    var head='【对话「'+c.title+'」'+impDate(c.ts)+'】\n',parts=[],users='';
+    c.ms.forEach(function(m){var t=m.t;
+      if(m.r==='assistant'){if(aiLen<=0)return;t=t.length>aiLen?t.slice(0,aiLen)+'…':t;parts.push('ChatGPT：'+t)}
+      else{if(t.length>1500)t=t.slice(0,1500)+'…';parts.push('用户：'+t);users+=t+'\n'}});
+    var body=parts.join('\n'),segs=[];
+    if(head.length+body.length<=LIM)segs.push({b:body,u:users});
+    else{var b='',u='';parts.forEach(function(p){if(b.length+p.length>LIM-head.length&&b){segs.push({b:b,u:u});b='';u=''}b+=(b?'\n':'')+p;if(p.indexOf('用户：')===0)u+=p.slice(3)+'\n'});if(b)segs.push({b:b,u:u})}
+    segs.forEach(function(s){var add=head+s.b+'\n\n';if(cur.text.length+add.length>LIM)push();cur.text+=add;cur.src.push({ts:c.ts,u:impNorm(s.u)})})});
+  push();return chunks}
+function impEst(chunks,which){
+  var chars=chunks.reduce(function(a,c){return a+c.text.length},0),tin=chars*.6+chunks.length*500,tout=chunks.length*600;
+  var p=which==='gpt'?OPRICE['gpt-5.6-sol']:PRICE[MODELS[0]],pin=which==='gpt'?p[0]:p[0],pout=which==='gpt'?p[2]:p[1];
+  return{chars:chars,usd:(tin*pin+tout*pout)/1e6}}
+function impSys(){return'你是记忆整理助手，只输出 JSON。'}
+function impPrompt(text){
+  return'下面是用户（猫猫）和 ChatGPT 的几段聊天，每段开头标了标题和日期。请只从【用户说的话】里，挑出值得长期记住的、关于用户本人的事：经历、偏好、习惯、称呼、家人朋友、约定、重要的事、说过的原话。\n'+
+  '规则：\n'+
+  '1. ChatGPT 自己说的话、用户没认可的内容，不算。\n'+
+  '2. 每条必须带 quote：用户原话里的一句，15 到 60 字，必须一字不差地出现在上面的聊天里，不要改写、不要拼接。\n'+
+  '3. content 写一件具体的事，60 字以内，尽量带原话；会结束的状态（在吃什么药、这阵子在忙什么、生病了）写成带日期的过去式，比如“2024/3/5 她说开始吃XX”，日期用该段对话标的日期。\n'+
+  '4. 不写“她心情很好”这类放哪天都成立的话；不写一次性的闲聊、写代码、翻译、查资料的内容；不确定值不值得记就不要。\n'+
+  '5. 这段里没有值得记的，就返回空数组。\n'+
+  '只输出一个 JSON 对象：{"cards":[{"type":"自己定，如 事件/原话/习惯/称呼/偏好/家里/约定","content":"…","tags":["2到4字的中文词"],"salience":1到100,"quote":"…"}]}\n\n'+text}
+async function impAsk(which,p){
+  for(var t=0;t<2;t++){
+    try{
+      if(which==='gpt')return(await gptStream('gpt-5.6-sol',impSys(),[{role:'user',content:p}],function(){},{})).text;
+      return await once(MODELS[0],impSys(),[{role:'user',content:p}],3000)
+    }catch(e){if(t===1||/密钥|余额|OpenAI 账户/.test(e.message||''))throw e;await new Promise(function(r){setTimeout(r,2500)})}}}
+function impAddCands(ch,j){
+  var cs=(j&&Array.isArray(j.cards))?j.cards:[],have={};
+  mem.cards.forEach(function(x){have[impNorm(x.content)]=1});IMP.cands.forEach(function(x){have[impNorm(x.content)]=1});
+  cs.forEach(function(k){
+    if(!k||!k.content||!k.quote)return;
+    var q=impNorm(k.quote),ct=String(k.content).trim().slice(0,80),key=impNorm(ct);
+    if(q.length<6||!ct||have[key])return;
+    var hit=null;for(var i=0;i<ch.src.length;i++)if(ch.src[i].u.indexOf(q)>=0){hit=ch.src[i];break}
+    if(!hit)return; // 原话在聊天里找不到：当成 AI 编的，丢掉
+    have[key]=1;
+    IMP.cands.push({id:IMP.cands.length,type:String(k.type||'事件').slice(0,6),content:ct,
+      tags:(Array.isArray(k.tags)?k.tags:[]).map(String).filter(function(s){return s.length>=2&&s.length<=6}).slice(0,4),
+      sal:Math.max(1,Math.min(100,+k.salience||50)),ts:hit.ts||Date.now(),quote:String(k.quote).trim().slice(0,80),on:true})})}
+function impRenderList(more){
+  var el=$('i-list');if(!IMP.cands.length){el.innerHTML='';$('i-actions').hidden=true;return}
+  $('i-actions').hidden=false;
+  if(!more)IMP.shown=0;IMP.shown=Math.min(IMP.cands.length,IMP.shown+200);
+  el.innerHTML=IMP.cands.slice(0,IMP.shown).map(function(k){
+    return'<label class="cd" style="cursor:pointer"><input type="checkbox" data-i="'+k.id+'"'+(k.on?' checked':'')+'><span><i>'+esc(k.type)+'</i>'+esc(k.content)+'<small>原话：「'+esc(k.quote)+'」· '+impDate(k.ts)+'</small></span></label>'}).join('')+
+    (IMP.shown<IMP.cands.length?'<button class="ghost" id="i-more">再显示 200 条（还有 '+(IMP.cands.length-IMP.shown)+' 条）</button>':'');
+  impCount()}
+function impCount(){var n=IMP.cands.filter(function(k){return k.on}).length;$('i-ok').textContent='收下选中的 '+n+' 条';$('i-ok').disabled=!n}
+function impModelOpts(){
+  var o=[];if(cfg.key)o.push('<option value="claude">Claude Haiku 5.5（便宜，推荐）</option>');if(cfg.okey)o.push('<option value="gpt">GPT-5.6 Sol</option>');
+  $('i-model').innerHTML=o.join('');return o.length}
+function impPlan(){
+  if(!IMP.convs.length){$('i-info').textContent='';$('i-go').disabled=true;return}
+  var n=+$('i-range').value,cv=n>0?IMP.convs.slice(-n):IMP.convs,aiLen=$('i-ai').checked?200:0;
+  IMP.chunks=impChunks(cv,aiLen);var w=$('i-model').value||'claude',e=impEst(IMP.chunks,w);
+  $('i-info').innerHTML='共读到 <b>'+IMP.convs.length+'</b> 段对话（'+impDate(IMP.convs[0].ts)+' 到 '+impDate(IMP.convs[IMP.convs.length-1].ts)+'）。这次要处理 <b>'+cv.length+'</b> 段，分成 <b>'+IMP.chunks.length+'</b> 批发给 AI，粗估花费约 <b>$'+e.usd.toFixed(2)+'</b>。';
+  $('i-go').disabled=!IMP.chunks.length||!$('i-model').value}
+$('impBtn').onclick=function(){
+  var ok=impModelOpts();$('i-need').hidden=!!ok;$('i-body').hidden=!ok;
+  IMP.convs=[];IMP.cands=[];IMP.chunks=[];$('i-info').textContent='';$('i-prog').textContent='';$('i-file').value='';impRenderList();$('i-go').disabled=true;
+  $('isheet').hidden=false;$('isheet').querySelector('.panel').scrollTop=0};
+$('i-close').onclick=function(){if(IMP.busy){IMP.stop=true}$('isheet').hidden=true};
+$('i-file').onchange=async function(){
+  var fs=[].slice.call(this.files||[]);if(!fs.length)return;
+  $('i-info').textContent='读取中…';
+  try{IMP.convs=await impRead(fs)}catch(e){IMP.convs=[];$('i-info').textContent='读不了：'+(e.message||e);$('i-go').disabled=true;return}
+  if(!IMP.convs.length){$('i-info').textContent='文件里没找到聊天记录。选的是 ChatGPT 导出的 conversations.json 吗？';$('i-go').disabled=true;return}
+  impPlan()};
+['i-range','i-ai','i-model'].forEach(function(id){$(id).onchange=impPlan});
+$('i-go').onclick=async function(){
+  if(IMP.busy){IMP.stop=true;$('i-go').textContent='停止中…';return}
+  IMP.busy=true;IMP.stop=false;IMP.cands=[];impRenderList();
+  var which=$('i-model').value,chs=IMP.chunks.slice(),next=0,done=0,fail=0,lastErr='';
+  $('i-go').textContent='停止';$('i-file').disabled=true;
+  async function worker(){
+    while(!IMP.stop&&next<chs.length&&!(fail>=3&&done===0)){
+      var ch=chs[next++];
+      try{var j=parseJ(await impAsk(which,impPrompt(ch.text)));impAddCands(ch,j)}catch(e){fail++;lastErr=e.message||String(e)}
+      done++;$('i-prog').textContent='已处理 '+done+' / '+chs.length+' 批，挑出 '+IMP.cands.length+' 条候选'+(fail?'（'+fail+' 批出错）':'');
+      if(done%5===0||done===chs.length)impRenderList()}}
+  await Promise.all([worker(),worker(),worker()]);
+  IMP.busy=false;$('i-file').disabled=false;$('i-go').textContent='开始挑记忆';
+  impRenderList();
+  $('i-prog').textContent=(IMP.stop?'已停止。':'处理完了。')+'共挑出 '+IMP.cands.length+' 条候选'+(fail?'；有 '+fail+' 批出错：'+lastErr:'')+(IMP.cands.length?'。勾上要留的，再点下面的按钮。':'。');
+  IMP.stop=false};
+$('i-list').addEventListener('change',function(e){var b=e.target.closest('input[data-i]');if(!b)return;IMP.cands[+b.dataset.i].on=b.checked;impCount()});
+$('i-list').addEventListener('click',function(e){if(e.target.id==='i-more')impRenderList(true)});
+$('i-all').onclick=function(){IMP.cands.forEach(function(k){k.on=true});impRenderList(true)};
+$('i-none').onclick=function(){IMP.cands.forEach(function(k){k.on=false});impRenderList(true)};
+$('i-ok').onclick=function(){
+  var add=IMP.cands.filter(function(k){return k.on}),n=0;
+  add.forEach(function(k){if(mem.cards.some(function(x){return x.content===k.content}))return;
+    mem.cards.push({id:Date.now()+'-'+Math.random().toString(36).slice(2,7),type:k.type,content:k.content,tags:k.tags,sal:k.sal,ts:k.ts||Date.now(),src:'chatgpt'});n++});
+  if(mem.cards.length>1500){mem.cards.sort(function(a,b){return b.sal-a.sal||b.ts-a.ts});mem.cards=mem.cards.slice(0,1500)}
+  saveMem();renderCards();IMP.cands=[];impRenderList();$('i-prog').textContent='';$('isheet').hidden=true;toast('收下了 '+n+' 张记忆卡片 📒',2400)};
 /* 设置 */
-var APP_VER='12/10·a';
+var APP_VER='12/21·codex1';
 (function(){try{var L='auto';try{L=localStorage.getItem('pc_layout')||'auto'}catch(e){}if(L==='on'||(L==='auto'&&matchMedia('(min-width:700px) and (pointer:fine)').matches)){var sc=document.createElement('script');sc.src='desktop.js?v='+encodeURIComponent(APP_VER);sc.defer=true;document.head.appendChild(sc)}else{var mp=document.createElement('script');mp.src='mobile-purple.js?v='+encodeURIComponent(APP_VER);document.head.appendChild(mp)}}catch(e){}})();
-function openSheet(){try{var pt=$('f-pth'),pw=$('f-pthw');if(window.PhoneTheme){pw.hidden=false;pt.value=PhoneTheme.get();pt.onchange=function(){PhoneTheme.set(pt.value)}}else pw.hidden=true}catch(e){}try{var fl=$('f-lay');fl.value=(function(){try{return localStorage.getItem('pc_layout')||'auto'}catch(e){return 'auto'}})();fl.onchange=function(){try{localStorage.setItem('pc_layout',fl.value)}catch(e){}location.reload()}}catch(e){}try{$('verTag').textContent='版本 '+APP_VER+' · '+(window.__vp||('网页 '+innerHeight+' · 屏幕 '+screen.height))}catch(e){}$('f-name').value=cfg.name||'';var cy=cfg.cyc||{};$('f-cycs').value=cy.start||'';$('f-cycl').value=cy.len||'';$('f-cycd').value=cy.dur||'';$('f-cych').textContent=cycHint();$('f-key').value=cfg.key;$('f-okey').value=cfg.okey||'';$('f-prov').value=cfg.prov||'';$('f-ccurl').value=cfg.ccurl||'http://127.0.0.1:3457';$('f-cctok').value=cfg.cctok||'';var sy=cfg.sync||{};$('f-surl').value=sy.url||'https://owl.akirarosy.workers.dev';$('f-stok').value=sy.token||'';$('f-riot').value=cfg.riot||'Diurnal Sect#0630';$('f-sid').value=cfg.sid||'76561198814202301';$('f-sst').textContent=syncHint();$('f-syn').textContent=synHint();$('f-persona').value=cfg.persona;$('f-note').checked=cfg.aiNote!==false;$('f-wfx').value=cfg.wfx||'auto';$('sheet').hidden=false}
+function syncCodexSettingsUI(){$('f-codexbox').hidden=$('f-prov').value!=='codex'}
+async function codexCheck(fromForm,quiet){
+  var msg=$('f-cmsg');if(!quiet)msg.textContent='正在检查电脑上的 Codex…';
+  try{var r=await codexFetch('/codex/status',{},fromForm),j={};try{j=await r.json()}catch(e){}
+    if(r.status===401)throw new Error('转接口令不对。');if(!r.ok)throw new Error(j.error||('检查失败（'+r.status+'）'));
+    var a=j.account||{},plan=a.planType?String(a.planType).toUpperCase():'',pct='';try{var p=j.rateLimits.rateLimits.primary;if(p&&p.usedPercent!=null)pct=' · 已用 '+Math.round(p.usedPercent)+'%'}catch(e){}
+    if(a.type==='chatgpt'){msg.textContent='✓ 已登录 ChatGPT'+(plan?' · '+plan:'')+pct;try{await loadCodexModels(true,fromForm);syncModel()}catch(e){};return true}
+    msg.textContent='Codex 已启动，但还没有登录 ChatGPT。';return false
+  }catch(e){msg.textContent='⚠ '+(e.message||e);return false}}
+async function codexLogin(){
+  var msg=$('f-cmsg'),info=$('f-clogininfo');msg.textContent='正在向 Codex 请求登录…';info.hidden=true;
+  try{var r=await codexFetch('/codex/login',{method:'POST','headers':{'content-type':'application/json'},body:'{}'},true),j={};try{j=await r.json()}catch(e){}
+    if(r.status===401)throw new Error('转接口令不对。');if(!r.ok)throw new Error(j.error||('登录启动失败（'+r.status+'）'));
+    var url=j.verificationUrl||j.authUrl||'',code=j.userCode||'';
+    info.hidden=false;info.innerHTML=(code?'<b>登录验证码：<code>'+esc(code)+'</code></b><br>':'')+(url&&/^https:\/\//.test(url)?'<a href="'+esc(url)+'" target="_blank" rel="noopener">打开 ChatGPT 登录页面</a>':'请按 Codex 窗口里的提示登录。');
+    if(code&&navigator.clipboard)navigator.clipboard.writeText(code).catch(function(){});
+    if(url&&/^https:\/\//.test(url))try{window.open(url,'_blank','noopener')}catch(e){}
+    msg.textContent=code?'验证码已经复制；登录完成后这里会自动确认。':'请在新页面完成登录。';
+    for(var i=0;i<60;i++){await new Promise(function(ok){setTimeout(ok,2000)});if(await codexCheck(true,true)){info.hidden=true;return}}
+    msg.textContent='还没检测到登录完成，可以点「检查 Codex」再看。'
+  }catch(e){msg.textContent='⚠ '+(e.message||e)}}
+function openSheet(){
+  try{var pt=$('f-pth'),pw=$('f-pthw');if(window.PhoneTheme){pw.hidden=false;pt.value=PhoneTheme.get();pt.onchange=function(){PhoneTheme.set(pt.value)}}else pw.hidden=true}catch(e){}
+  try{var fl=$('f-lay');fl.value=(function(){try{return localStorage.getItem('pc_layout')||'auto'}catch(e){return 'auto'}})();fl.onchange=function(){try{localStorage.setItem('pc_layout',fl.value)}catch(e){}location.reload()}}catch(e){}
+  try{$('verTag').textContent='版本 '+APP_VER+' · '+(window.__vp||('网页 '+innerHeight+' · 屏幕 '+screen.height))}catch(e){}
+  $('f-name').value=cfg.name||'';var cy=cfg.cyc||{};$('f-cycs').value=cy.start||'';$('f-cycl').value=cy.len||'';$('f-cycd').value=cy.dur||'';$('f-cych').textContent=cycHint();$('f-key').value=cfg.key;$('f-okey').value=cfg.okey||'';$('f-prov').value=cfg.prov||'';$('f-ccurl').value=cfg.ccurl||'http://127.0.0.1:3457';$('f-cctok').value=cfg.cctok||'';var sy=cfg.sync||{};$('f-surl').value=sy.url||'https://owl.akirarosy.workers.dev';$('f-stok').value=sy.token||'';$('f-riot').value=cfg.riot||'Diurnal Sect#0630';$('f-sid').value=cfg.sid||'76561198814202301';$('f-sst').textContent=syncHint();$('f-syn').textContent=synHint();$('f-persona').value=cfg.persona;$('f-note').checked=cfg.aiNote!==false;$('f-wfx').value=cfg.wfx||'auto';$('f-cmsg').textContent='';$('f-clogininfo').hidden=true;syncCodexSettingsUI();$('sheet').hidden=false}
+$('f-prov').onchange=syncCodexSettingsUI;
+$('f-cstat').onclick=function(){codexCheck(true,false)};
+$('f-clogin').onclick=codexLogin;
 async function closeSheet(){var p=document.querySelector('#sheet .panel');await CaramelPudding.out(p);$('sheet').hidden=true;p.classList.remove('cp-out')}
 $('gear').onclick=openSheet;$('close').onclick=closeSheet;
 function openMem(){side(false);$('f-memory').value=cfg.memory||'';$('f-main').value=mem.main||'';$('f-diary').value=mem.diary||'';renderCards();$('msheet').hidden=false;$('msheet').querySelector('.panel').scrollTop=0}
@@ -3922,7 +4164,7 @@ $('msheet').addEventListener('click',function(e){if(e.target===this)closeMem()})
 $('mok').onclick=function(){cfg.memory=$('f-memory').value;mem.main=$('f-main').value.trim();mem.diary=$('f-diary').value.trim();saveMem();saveAll();closeMem();toast('记住啦 📒')};
 $('memBtn').onclick=openMem;
 msgs.addEventListener('click',function(e){if(e.target.closest('.msg.bot .av'))openMem()});
-$('ok').onclick=function(){cfg.key=$('f-key').value.trim();cfg.okey=$('f-okey').value.trim();setTimeout(renderBal,0);cfg.prov=$('f-prov').value;cfg.ccurl=$('f-ccurl').value.trim().replace(/\/+$/,'');cfg.cctok=$('f-cctok').value.trim();cfg.sync={url:$('f-surl').value.trim().replace(/\/+$/,''),token:$('f-stok').value.trim()};setTimeout(function(){syncHealth(true)},50);cfg.persona=$('f-persona').value;cfg.cyc=Object.assign(cfg.cyc||{},{start:$('f-cycs').value||'',len:+$('f-cycl').value||0,dur:+$('f-cycd').value||0});cfg.name=$('f-name').value.trim();cfg.aiNote=$('f-note').checked;cfg.riot=$('f-riot').value.trim();cfg.sid=$('f-sid').value.trim();cfg.wfx=$('f-wfx').value;saveAll();closeSheet();toast('已保存');renderHome()};
+$('ok').onclick=function(){cfg.key=$('f-key').value.trim();cfg.okey=$('f-okey').value.trim();setTimeout(renderBal,0);cfg.prov=$('f-prov').value;cfg.ccurl=$('f-ccurl').value.trim().replace(/\/+$/,'');cfg.cctok=$('f-cctok').value.trim();cfg.sync={url:$('f-surl').value.trim().replace(/\/+$/,''),token:$('f-stok').value.trim()};setTimeout(function(){syncHealth(true)},50);cfg.persona=$('f-persona').value;cfg.cyc=Object.assign(cfg.cyc||{},{start:$('f-cycs').value||'',len:+$('f-cycl').value||0,dur:+$('f-cycd').value||0});cfg.name=$('f-name').value.trim();cfg.aiNote=$('f-note').checked;cfg.riot=$('f-riot').value.trim();cfg.sid=$('f-sid').value.trim();cfg.wfx=$('f-wfx').value;saveAll();syncModel();if(isCodex())loadCodexModels(false).then(syncModel).catch(function(){});closeSheet();toast('已保存');renderHome()};
 $('tidy').onclick=async function(){
   var b=$('tidy');
   if(!cfg.key){alert('先在设置里填 API 密钥。');return}
