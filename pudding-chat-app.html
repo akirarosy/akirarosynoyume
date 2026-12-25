@@ -626,7 +626,7 @@ body[data-v="book"]::after{opacity:1}
 <p class="hint" style="margin-top:-6px">AI 先从你说过的话里挑出值得长期记住的事，每条都带你的原话。你逐条确认，收下的才会变成记忆卡片。聊天内容会发给你选的模型来读，不经过别处。</p>
 <p class="hint" id="i-need" hidden>先在设置里填 Claude 或 OpenAI 的密钥，才能让 AI 来挑。</p>
 <div id="i-body">
-<label>ChatGPT 导出文件（zip，或解压后的 conversations.json，可多选）<input type="file" id="i-file" accept=".zip,.json" multiple></label>
+<label>聊天记录文件（.md、.txt，或 ChatGPT 导出的 zip / conversations.json，可多选）<input type="file" id="i-file" accept=".zip,.json,.md,.markdown,.txt,text/markdown,text/plain" multiple></label>
 <label>用哪个模型<select id="i-model" style="width:100%;box-sizing:border-box;border:1px solid var(--line);border-radius:14px;background:var(--bg);padding:10px 12px;color:var(--ink)"></select></label>
 <label>处理范围<select id="i-range" style="width:100%;box-sizing:border-box;border:1px solid var(--line);border-radius:14px;background:var(--bg);padding:10px 12px;color:var(--ink)"><option value="0">全部对话</option><option value="500">最近 500 段</option><option value="100">最近 100 段</option><option value="30">最近 30 段（先试试）</option></select></label>
 <label class="ck"><input type="checkbox" id="i-ai" checked> <span>ChatGPT 的回复只给 AI 看开头（省钱，记忆主要在你说的话里）</span></label>
@@ -4080,17 +4080,55 @@ function impParse(data){
       t=t.trim();if(t)ms.push({r:r,t:t})});
     if(ms.some(function(x){return x.r==='user'}))out.push({title:String(c.title||'（无标题）').slice(0,40),ts:Math.round((c.create_time||c.update_time||0)*1000),ms:ms})});
   return out}
+/* .md / .txt 聊天记录。先认自动存档插件的标记，再认「## 你」「**ChatGPT：**」「你：」这类写法；分不清哪句是她说的就不收，免得把 AI 的话记成她的 */
+var IMP_ME=/^(你|我|猫猫|用户|你说|我说|user|you|you said|you asked|human|prompt|me|question)$/i,
+    IMP_AI=/^(ai|chat ?gpt|gpt[-\w. ]*|chat ?gpt[-\w. ]*|chatgpt ?说|ai ?说|助手|小助手|机器人|assistant|bot|response|answer|claude[-\w. ]*|gemini[-\w. ]*|deepseek[-\w. ]*|grok[-\w. ]*|kimi|豆包|千问|通义千问|77)$/i;
+function impWho(s){s=s.replace(/[*_`#]/g,'').replace(/^[^\w\u4e00-\u9fff]+|[^\w\u4e00-\u9fff)）\]】]+$/g,'').replace(/\s*[(（\[【][^)）\]】]*[)）\]】]\s*$/,'').replace(/\s+\d{2,4}[-\/年:][\d\-\/:. 年月日]*$/,'').trim();
+  if(!s||s.length>30)return'';if(IMP_ME.test(s)||(cfg.name&&s.toLowerCase()===cfg.name.toLowerCase()))return'user';return IMP_AI.test(s)?'assistant':''}
+function impLines(tx,style){
+  var ms=[],now=null,fence=false;
+  tx.split('\n').forEach(function(l){
+    if(/^\s*(```|~~~)/.test(l))fence=!fence;
+    var who='',rest='',m;
+    if(!fence){
+      if(style===0){if(m=l.match(/^\s{0,3}#{1,6}\s+(.+?)\s*#*\s*$/))who=impWho(m[1])}
+      else if(style===1){if(m=l.match(/^\s*(?:[-*>]\s+)?(\*\*|__)(.{1,34}?)\1\s*([:：]?)\s*(.*)$/)){if(m[3]||/[:：]\s*$/.test(m[2])||!m[4]){who=impWho(m[2]);rest=m[4]}}}
+      else if(m=l.match(/^\s*(?:[-*>]\s+)?((?:[^:：()（）]|[(（][^)）]*[)）]){1,24})[:：]\s*(.*)$/)){who=impWho(m[1]);rest=m[2]}}
+    if(who){now={r:who,t:rest?[rest]:[]};ms.push(now)}else if(now)now.t.push(l)});
+  return ms.map(function(x){return{r:x.r,t:x.t.join('\n')}})}
+function impMd(tx,name,mtime){
+  tx=tx.replace(/^\ufeff/,'').replace(/\r\n?/g,'\n');
+  var ms=[],m,re=/<!--\s*chatgpt-autosave:message\s[^>]*?\brole=(\w+)[^>]*-->([\s\S]*?)(?=<!--\s*(?:chatgpt-autosave:\/message|chatgpt-autosave:message\s|chatgpt-autosave:end)|$(?![\s\S]))/g;
+  while(m=re.exec(tx))ms.push({r:m[1],t:m[2].replace(/^\s*#{1,6} [^\n]*\n?/,'')});
+  function both(a){return a.some(function(x){return x.r==='user'})&&a.some(function(x){return x.r==='assistant'})}
+  if(!ms.length)for(var s=0;s<3;s++){var a=impLines(tx,s);if(both(a)){ms=a;break}}
+  ms=ms.filter(function(x){return x.r==='user'||x.r==='assistant'}).map(function(x){return{r:x.r,t:x.t.replace(/<!--[\s\S]*?-->/g,'').replace(/^\s*(\[图片\]|---+)\s*$/gm,'').trim()}}).filter(function(x){return x.t});
+  if(!ms.some(function(x){return x.r==='user'}))return null;
+  var base=name.replace(/^.*[\\/]/,'').replace(/\.\w+$/,''),h=tx.match(/^#[ \t]+(.+)$/m),id=(tx.match(/conversation-id:\s*([\w-]+)/)||[])[1]||'',ts=0,hi=Date.now()+864e5,
+      ok=function(t){return t>1.6e12&&t<hi?t:0};
+  if(/^[0-9a-f]{8}-/i.test(id))ts=ok(parseInt(id.slice(0,8),16)*1000); // ChatGPT 的会话号开头就是开聊的时间
+  var dm=!ts&&(base.match(/(20\d\d)[-_.年 ]?(\d{1,2})[-_.月 ]?(\d{1,2})/)||tx.slice(0,600).match(/(20\d\d)[-\/.年](\d{1,2})[-\/.月](\d{1,2})/));
+  if(dm&&+dm[2]<=12&&+dm[3]<=31)ts=ok(+new Date(+dm[1],dm[2]-1,+dm[3],12));
+  return{id:id,title:(h&&!impWho(h[1])?h[1]:base).trim().slice(0,40)||'（无标题）',ts:ts||ok(mtime||0),ms:ms}}
+function impText(buf){try{return new TextDecoder('utf-8',{fatal:true}).decode(buf)}catch(e){return new TextDecoder('gb18030').decode(buf)}}
 async function impRead(files){
-  var all=[];
+  var all=[],bad=[];IMP.note='';
+  function addMd(buf,name,mt){var c=impMd(impText(buf),name,mt);if(!c){bad.push(name.replace(/^.*[\\/]/,''));return}
+    var o=c.id&&all.filter(function(x){return x.id===c.id})[0];if(!o)all.push(c);else if(c.ms.length>o.ms.length)all[all.indexOf(o)]=c} // 同一段对话存了两份：留长的
+  function js(s,n){try{return JSON.parse(s)}catch(e){throw new Error('「'+n+'」不是完整的 JSON 文件。')}}
   for(var i=0;i<files.length;i++){var f=files[i];
     if(/\.zip$/i.test(f.name)){
       var buf;try{buf=await f.arrayBuffer()}catch(e){throw new Error('这个压缩包太大，浏览器读不动。先在电脑上解压，再选里面的 conversations.json（有好几个 conversations-000.json 之类的就一起选）。')}
       var z;try{z=await unzip(buf)}catch(e){throw new Error('压缩包打不开。先在电脑上解压，再选里面的 conversations.json。')}
       var names=z.names.filter(function(n){return/(^|\/)conversations(-\d+)?\.json$/i.test(n)});
-      if(!names.length)throw new Error('压缩包里没找到 conversations.json。');
-      for(var k=0;k<names.length;k++){var d=await z.read(names[k]);all=all.concat(impParse(JSON.parse(new TextDecoder().decode(d))))}}
+      if(!names.length){var mds=z.names.filter(function(n){return/\.(md|markdown|txt)$/i.test(n)&&!/(^|\/)(__MACOSX|\.)/.test(n)});
+        if(!mds.length)throw new Error('压缩包里没找到 conversations.json，也没有 .md / .txt。');
+        for(var q=0;q<mds.length;q++)addMd(await z.read(mds[q]),mds[q],f.lastModified)}
+      for(var k=0;k<names.length;k++){var d=await z.read(names[k]);all=all.concat(impParse(js(new TextDecoder().decode(d),names[k])))}}
+    else if(/\.(md|markdown|txt)$/i.test(f.name)){var mb;try{mb=await f.arrayBuffer()}catch(e){throw new Error('「'+f.name+'」读不出来，再选一次试试。')}addMd(mb,f.name,f.lastModified)}
     else{var tx;try{tx=await f.text()}catch(e){throw new Error('「'+f.name+'」太大，浏览器读不动。')}
-      all=all.concat(impParse(JSON.parse(tx)))}}
+      all=all.concat(impParse(js(tx,f.name)))}}
+  if(bad.length)IMP.note=(bad.length>3?bad.slice(0,3).join('、')+' 等 '+bad.length+' 个文件':bad.join('、'))+' 看不出哪句是你说的，没有读。每句话前面要有「你：」「ChatGPT：」或「## 你」「## ChatGPT」这样的标记；如果是设定、笔记，放进「资料库」更合适。';
   return all.sort(function(a,b){return a.ts-b.ts})}
 function impDate(ts){return ts?new Date(ts).toLocaleDateString('zh-CN',{year:'numeric',month:'numeric',day:'numeric'}):'日期不详'}
 function impNorm(s){return String(s||'').replace(/\s+/g,'')}
@@ -4119,7 +4157,8 @@ function impPrompt(text){
   '2. 每条必须带 quote：用户原话里的一句，15 到 60 字，必须一字不差地出现在上面的聊天里，不要改写、不要拼接。\n'+
   '3. content 写一件具体的事，60 字以内，尽量带原话；会结束的状态（在吃什么药、这阵子在忙什么、生病了）写成带日期的过去式，比如“2024/3/5 她说开始吃XX”，日期用该段对话标的日期。\n'+
   '4. 不写“她心情很好”这类放哪天都成立的话；不写一次性的闲聊、写代码、翻译、查资料的内容；不确定值不值得记就不要。\n'+
-  '5. 这段里没有值得记的，就返回空数组。\n'+
+  '5. 小说、同人、角色扮演、游戏设定里的情节和角色的事，不是用户本人的经历，不要记；用户自己的创作喜好可以记。\n'+
+  '6. 这段里没有值得记的，就返回空数组。\n'+
   '只输出一个 JSON 对象：{"cards":[{"type":"自己定，如 事件/原话/习惯/称呼/偏好/家里/约定","content":"…","tags":["2到4字的中文词"],"salience":1到100,"quote":"…"}]}\n\n'+text}
 async function impAsk(which,p){
   for(var t=0;t<2;t++){
@@ -4156,7 +4195,7 @@ function impPlan(){
   if(!IMP.convs.length){$('i-info').textContent='';$('i-go').disabled=true;return}
   var n=+$('i-range').value,cv=n>0?IMP.convs.slice(-n):IMP.convs,aiLen=$('i-ai').checked?200:0;
   IMP.chunks=impChunks(cv,aiLen);var w=$('i-model').value||'claude',e=impEst(IMP.chunks,w);
-  $('i-info').innerHTML='共读到 <b>'+IMP.convs.length+'</b> 段对话（'+impDate(IMP.convs[0].ts)+' 到 '+impDate(IMP.convs[IMP.convs.length-1].ts)+'）。这次要处理 <b>'+cv.length+'</b> 段，分成 <b>'+IMP.chunks.length+'</b> 批发给 AI，粗估花费约 <b>$'+e.usd.toFixed(2)+'</b>。';
+  $('i-info').innerHTML='共读到 <b>'+IMP.convs.length+'</b> 段对话（'+impDate(IMP.convs[0].ts)+' 到 '+impDate(IMP.convs[IMP.convs.length-1].ts)+'）。这次要处理 <b>'+cv.length+'</b> 段，分成 <b>'+IMP.chunks.length+'</b> 批发给 AI，粗估花费约 <b>$'+(e.usd<.01?'0.01 以内':e.usd.toFixed(2))+'</b>。'+(IMP.note?'<br>⚠ '+esc(IMP.note):'');
   $('i-go').disabled=!IMP.chunks.length||!$('i-model').value}
 $('impBtn').onclick=function(){
   var ok=impModelOpts();$('i-need').hidden=!!ok;$('i-body').hidden=!ok;
@@ -4167,7 +4206,7 @@ $('i-file').onchange=async function(){
   var fs=[].slice.call(this.files||[]);if(!fs.length)return;
   $('i-info').textContent='读取中…';
   try{IMP.convs=await impRead(fs)}catch(e){IMP.convs=[];$('i-info').textContent='读不了：'+(e.message||e);$('i-go').disabled=true;return}
-  if(!IMP.convs.length){$('i-info').textContent='文件里没找到聊天记录。选的是 ChatGPT 导出的 conversations.json 吗？';$('i-go').disabled=true;return}
+  if(!IMP.convs.length){$('i-info').textContent=IMP.note||'文件里没找到聊天记录。选的是 ChatGPT 导出的 conversations.json 吗？';$('i-go').disabled=true;return}
   impPlan()};
 ['i-range','i-ai','i-model'].forEach(function(id){$(id).onchange=impPlan});
 $('i-go').onclick=async function(){
@@ -4197,7 +4236,7 @@ $('i-ok').onclick=function(){
   if(mem.cards.length>1500){mem.cards.sort(function(a,b){return b.sal-a.sal||b.ts-a.ts});mem.cards=mem.cards.slice(0,1500)}
   saveMem();renderCards();IMP.cands=[];impRenderList();$('i-prog').textContent='';$('isheet').hidden=true;toast('收下了 '+n+' 张记忆卡片 📒',2400)};
 /* 设置 */
-var APP_VER='12/25 · 技能通用';
+var APP_VER='12/25 · 导入 md';
 (function(){try{var L='auto';try{L=localStorage.getItem('pc_layout')||'auto'}catch(e){}if(L==='on'||(L==='auto'&&matchMedia('(min-width:700px) and (pointer:fine)').matches)){var sc=document.createElement('script');sc.src='desktop.js?v='+encodeURIComponent(APP_VER);sc.defer=true;document.head.appendChild(sc)}else{var mp=document.createElement('script');mp.src='mobile-purple.js?v='+encodeURIComponent(APP_VER);document.head.appendChild(mp)}}catch(e){}})();
 function syncCodexSettingsUI(){$('f-codexbox').hidden=$('f-prov').value!=='codex'}
 async function codexCheck(fromForm,quiet){
