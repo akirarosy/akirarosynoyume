@@ -1960,6 +1960,8 @@ var codexModels=[],codexModelsPromise=null;
 var CODEX_EFFORTS=[{id:'high',name:'高'},{id:'xhigh',name:'极高'},{id:'max',name:'最高'}];
 function codexEffortName(id){var x=CODEX_EFFORTS.find(function(e){return e.id===id});return x?x.name:'高'}
 function isCodex63(m){return /(?:^|[^0-9])6\.3(?:[^0-9]|$)/.test([m.id||'',m.model||'',m.displayName||''].join(' '))}
+function isCodex56(m){return(m.id||m.model)==='gpt-5.6-sol'}
+function codexName(m){return(m?(m.displayName||m.id||m.model):isCodex56({id:cfg.cmodel})?'GPT-5.6-Sol':'GPT-6.3-Astra').replace(/^GPT-/i,'').replace(/-/g,' ')}
 function bridgeInfo(fromForm){
   var u=fromForm&&$('f-ccurl')?$('f-ccurl').value.trim():(cfg.ccurl||'http://127.0.0.1:3457');
   var tok=fromForm&&$('f-cctok')?$('f-cctok').value.trim():(cfg.cctok||'');
@@ -1973,7 +1975,7 @@ async function loadCodexModels(force,fromForm){
     var j={};try{j=await r.json()}catch(e){}
     if(r.status===401)throw new Error('转接口令不对。');
     if(!r.ok)throw new Error(j.error||('Codex 状态读取失败（'+r.status+'）'));
-    codexModels=(j.models||[]).filter(function(m){return m&&(m.id||m.model)&&isCodex63(m)});
+    codexModels=(j.models||[]).filter(function(m){return m&&(m.id||m.model)&&(isCodex63(m)||isCodex56(m))});
     var changed=false,selected=codexModels.find(function(m){return(m.id||m.model)===cfg.cmodel});
     if(!selected&&codexModels.length){var d=codexModels.find(function(m){return m.isDefault})||codexModels[0];cfg.cmodel=d.id||d.model;changed=true}
     if(!CODEX_EFFORTS.some(function(e){return e.id===cfg.ceffort})){cfg.ceffort='high';changed=true}
@@ -2380,20 +2382,22 @@ var mpop=$('mpop');
 function syncModel(){
   if(isCodex()){
     var m=codexModels.find(function(x){return(x.id||x.model)===cfg.cmodel});
-    $('mname').textContent=(m?(m.displayName||m.id||m.model):'GPT-6.3-Astra').replace(/^GPT-/i,'').replace(/-/g,' ')+' · '+codexEffortName(cfg.ceffort||'high');
+    $('mname').textContent=codexName(m)+' · '+codexEffortName(cfg.ceffort||'high');
     if(!codexModels.length&&cfg.cctok)loadCodexModels(false).then(syncModel).catch(function(){});
     return}
   $('mname').textContent=(cfg.prov==='cc'?ccName():MI[cfg.model].n.replace(/^GPT-/,''))+' · '+effName(effKey())}
 function setModel(i){cfg.model=i;chan.m[mGpt(i)?'gpt':'claude']=i;save('pc_chan',chan);saveAll();syncModel()}
-function setCodexEffort(id){if(!CODEX_EFFORTS.some(function(e){return e.id===id}))return;var m=codexModels[0];if(m)cfg.cmodel=m.id||m.model;cfg.ceffort=id;saveAll();syncModel()}
+function setCodexEffort(id){if(!CODEX_EFFORTS.some(function(e){return e.id===id}))return;cfg.ceffort=id;saveAll();syncModel()}
+function setCodexModel(id){if(!codexModels.some(function(m){return(m.id||m.model)===id}))return;cfg.cmodel=id;saveAll();syncModel()}
 function setEffort(id){chan.e[effKey()]=id;save('pc_chan',chan);syncModel()}
 function setCcModel(id){chan.cc=id;save('pc_chan',chan);syncModel()}
 function effRow(){var e=effOf(effKey());return'<div class="effs" role="group" aria-label="思考强度"><small>思考强度<i>越高想得越久，用得也越多</i></small><div>'+EFFORTS.map(function(x){return'<button role="menuitemradio" aria-checked="'+(x.id===e)+'" data-ef="'+x.id+'"'+(x.id===e?' class="on"':'')+'>'+x.name+'</button>'}).join('')+'</div></div>'}
 function buildMenu(){
   if(isCodex()){
-    if(!codexModels.length){mpop.innerHTML='<button role="menuitem" disabled>没有读取到 GPT-6.3-Astra<small>检查转接层和 Codex 登录状态</small></button>';return}
-    var only=codexModels[0],onlyName=only.displayName||only.id||only.model;
-    mpop.innerHTML=CODEX_EFFORTS.map(function(e){return'<button role="menuitem" data-ce="'+e.id+'"'+(e.id===(cfg.ceffort||'high')?' class="on"':'')+'>'+e.name+'<small>'+esc(onlyName)+' · 思考强度</small></button>'}).join('');return;
+    if(!codexModels.length){mpop.innerHTML='<button role="menuitem" disabled>没有读取到 Codex 的模型<small>检查转接层和 Codex 登录状态</small></button>';return}
+    var ce=cfg.ceffort||'high';
+    mpop.innerHTML=codexModels.map(function(m){var id=m.id||m.model,on=id===cfg.cmodel;return'<button role="menuitem" data-cx="'+esc(id)+'"'+(on?' class="on"':'')+'>'+esc(codexName(m))+'<small>走 ChatGPT 订阅</small></button>'}).join('')
+      +'<div class="effs" role="group" aria-label="思考强度"><small>思考强度<i>越高想得越久，用得也越多</i></small><div style="grid-template-columns:repeat(3,1fr)">'+CODEX_EFFORTS.map(function(e){return'<button role="menuitemradio" aria-checked="'+(e.id===ce)+'" data-ce="'+e.id+'"'+(e.id===ce?' class="on"':'')+'>'+e.name+'</button>'}).join('')+'</div></div>';return;
   }
   if(cfg.prov==='cc'){mpop.innerHTML=CCM.map(function(m){return'<button role="menuitem" data-cm="'+m.id+'"'+(m.id===chan.cc?' class="on"':'')+'>'+m.n+'<small>'+m.d+' · 走订阅</small></button>'}).join('')+effRow();return}
   mpop.innerHTML=MI.map(function(m,i){return m.off||mGpt(i)!==(chan.k==='gpt')?'':'<button role="menuitem" data-i="'+i+'"'+(i===cfg.model?' class="on"':'')+'>'+m.n+'<small>'+m.d+'</small></button>'}).join('')+effRow()}
@@ -2407,7 +2411,7 @@ $('mchip').onclick=async function(e){
   mpop.style.left=Math.max(12,Math.min(r.left,innerWidth-mpop.offsetWidth-12))+'px';
   mpop.style.bottom=(innerHeight-r.top+8)+'px';
   CaramelPudding.menu(mpop,r.left+r.width/2,r.top)};
-mpop.addEventListener('click',function(e){var b=e.target.closest('button');if(!b||b.disabled)return;if(b.dataset.ce)setCodexEffort(b.dataset.ce);else if(b.dataset.ef)setEffort(b.dataset.ef);else if(b.dataset.cm)setCcModel(b.dataset.cm);else if(b.dataset.i!=null)setModel(+b.dataset.i);closeMenu()});
+mpop.addEventListener('click',function(e){var b=e.target.closest('button');if(!b||b.disabled)return;if(b.dataset.ce)setCodexEffort(b.dataset.ce);else if(b.dataset.cx)setCodexModel(b.dataset.cx);else if(b.dataset.ef)setEffort(b.dataset.ef);else if(b.dataset.cm)setCcModel(b.dataset.cm);else if(b.dataset.i!=null)setModel(+b.dataset.i);closeMenu()});
 document.addEventListener('click',function(e){if(!mpop.hidden&&!mpop.contains(e.target))closeMenu()});
 
 /* 主页 / 聊天 */
@@ -4236,7 +4240,7 @@ $('i-ok').onclick=function(){
   if(mem.cards.length>1500){mem.cards.sort(function(a,b){return b.sal-a.sal||b.ts-a.ts});mem.cards=mem.cards.slice(0,1500)}
   saveMem();renderCards();IMP.cands=[];impRenderList();$('i-prog').textContent='';$('isheet').hidden=true;toast('收下了 '+n+' 张记忆卡片 📒',2400)};
 /* 设置 */
-var APP_VER='12/25 · 导入 md';
+var APP_VER='12/26 · 3D 玫瑰';
 (function(){try{var L='auto';try{L=localStorage.getItem('pc_layout')||'auto'}catch(e){}if(L==='on'||(L==='auto'&&matchMedia('(min-width:700px) and (pointer:fine)').matches)){var sc=document.createElement('script');sc.src='desktop.js?v='+encodeURIComponent(APP_VER);sc.defer=true;document.head.appendChild(sc)}else{var mp=document.createElement('script');mp.src='mobile-purple.js?v='+encodeURIComponent(APP_VER);document.head.appendChild(mp)}}catch(e){}})();
 function syncCodexSettingsUI(){$('f-codexbox').hidden=$('f-prov').value!=='codex'}
 async function codexCheck(fromForm,quiet){
