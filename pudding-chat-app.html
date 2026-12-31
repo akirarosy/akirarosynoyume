@@ -563,7 +563,6 @@ var s=document.createElement('script');s.src='home-open.js?v='+encodeURIComponen
 <nav class="tabs glass" id="tabs">
 <button class="on" data-v="home"><svg viewBox="0 0 24 24"><path d="M3 11l9-8 9 8M5 10v10h5v-6h4v6h5V10"/></svg>Home</button>
 <button data-v="chat"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></svg>Chat</button>
-<button data-v="book"><svg viewBox="0 0 24 24"><path d="M4 5.5C4 4.7 4.7 4 5.5 4H11v15H5.5C4.7 19 4 18.3 4 17.5zM20 5.5c0-.8-.7-1.5-1.5-1.5H13v15h5.5c.8 0 1.5-.7 1.5-1.5z"/></svg>Book</button>
 <button data-v="foot"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7.5l3.4 2.5-1.3 4h-4.2l-1.3-4zM12 7.5V3.2M15.4 10l4.2-1.4M14.1 14l2.6 3.6M9.9 14l-2.6 3.6M8.6 10L4.4 8.6"/></svg>Football</button>
 <button data-v="game"><svg viewBox="0 0 24 24"><path d="M7 8h10a4.5 4.5 0 0 1 4.4 5.5l-.8 3.6a2.3 2.3 0 0 1-3.9 1.1L14.6 16H9.4l-2.1 2.2a2.3 2.3 0 0 1-3.9-1.1l-.8-3.6A4.5 4.5 0 0 1 7 8z"/><path d="M8 11v3M6.5 12.5h3M15.5 11.5h.01M17.5 13.5h.01"/></svg>Game</button>
 <button data-v="play" id="tabPlay"><svg viewBox="0 0 24 24"><path d="M12 20.5s-7.5-4.6-7.5-10.1A4.2 4.2 0 0 1 12 8a4.2 4.2 0 0 1 7.5 2.4c0 5.5-7.5 10.1-7.5 10.1z"/><path d="M9.5 12h5M12 9.5v5"/></svg>Playing</button>
@@ -2029,20 +2028,26 @@ async function gptStream(model,system,messages,onText,opt){opt=opt||{};
   var input=messages.map(function(m){
     if(typeof m.content==='string')return{role:m.role,content:m.content};
     return{role:m.role,content:(m.content||[]).map(function(b){return b.type==='image'?{type:'input_image',image_url:'data:'+b.source.media_type+';base64,'+b.source.data}:{type:'input_text',text:b.text||''}})}});
+  // 聊天时系统提示放进开头的 developer 消息（顶层 instructions 在新模型上永远不走缓存），每段末尾一个存档点
+  var sysA=(Array.isArray(system)?system:[system]).filter(Boolean),gtl=opt.cc?gptTtl():'';
+  if(opt.cc)input=sysA.map(function(t){var b={type:'input_text',text:t};if(!GPT_NOPC)b.prompt_cache_breakpoint={mode:'explicit',ttl:gtl};return{role:'developer',content:[b]}}).concat(input);
   var tools=[];if(opt.web)tools.push({type:'web_search'});
   (opt.tools||[]).forEach(function(t){tools.push({type:'function',name:t.name,description:t.description,parameters:t.input_schema,strict:false})});
   var out='',tokens=0,cached=0,srcs=[],searches=0;
   function addSrc(u,t){if(u&&/^https?:/.test(u)&&!srcs.some(function(x){return x.u===u}))srcs.push({u:u,t:(t||u).slice(0,60)})}
   for(var round=0;round<5;round++){
-    var ef=opt.cc?effOf(model):'',body={model:model,instructions:system,input:input,max_output_tokens:Math.max(16000,EFF_MAX[ef]||0),stream:true,store:false,include:['reasoning.encrypted_content']};
+    var ef=opt.cc?effOf(model):'',body={model:model,input:input,max_output_tokens:Math.max(16000,EFF_MAX[ef]||0),stream:true,store:false,include:['reasoning.encrypted_content']};
     if(ef)body.reasoning={effort:ef};
     if(tools.length)body.tools=tools;
+    if(!opt.cc)body.instructions=sysText(system);else if(!GPT_NOPC)body.prompt_cache_options={mode:'implicit',ttl:gtl};
     var res;
     try{res=await fetch('https://api.openai.com/v1/responses',{method:'POST',headers:{'content-type':'application/json','authorization':'Bearer '+cfg.okey},body:JSON.stringify(body)})}
     catch(e){ // 密钥错的时候 OpenAI 不给跨域头，浏览器只会说"连不上"：再问一次 /v1/models 分清是哪种
       var st=0;try{st=(await fetch('https://api.openai.com/v1/models',{headers:{authorization:'Bearer '+cfg.okey}})).status}catch(x){}
       throw new Error(st===401?'OpenAI 密钥不对或已失效，去设置里重新粘贴。':st===200?'密钥没问题，但 OpenAI 拒绝了这次请求：多半是账户没余额，或这个模型还没对你开放。':'连不上 OpenAI，检查一下网络。')}
     if(!res.ok){var j={};try{j=(await res.json()).error||{}}catch(e){}
+      if(res.status===400&&!GPT_NOPC&&/prompt_cache/i.test((j.message||'')+(j.param||''))){GPT_NOPC=true;console.log('[GPT] 不认缓存参数，去掉重发');
+        input.forEach(function(m){if(m.role==='developer')m.content.forEach(function(b){delete b.prompt_cache_breakpoint})});round--;continue}
       if(res.status===401)throw new Error('OpenAI 密钥不对或已失效，去设置里重新粘贴。');
       if(/insufficient_quota/.test((j.code||'')+(j.type||'')))throw new Error('OpenAI 账户没余额了，去 platform.openai.com 的 Billing 页充值。');
       if(res.status===429)throw new Error('请求太频繁，等一会儿再试。');
@@ -2059,7 +2064,7 @@ async function gptStream(model,system,messages,onText,opt){opt=opt||{};
           else if(it.type==='web_search_call'){if(!it.action||it.action.type==='search'){searches++;nSearch++}}
           else if(it.type==='message')(it.content||[]).forEach(function(c){(c.annotations||[]).forEach(function(a){if(a.type==='url_citation')addSrc(a.url,a.title)})})}
         else if(ev.type==='response.completed'||ev.type==='response.incomplete'){ended=true;var u=(ev.response&&ev.response.usage)||{};
-          tokens=u.input_tokens||0;cached=(u.input_tokens_details&&u.input_tokens_details.cached_tokens)||0;addCostGpt(model,u,nSearch)}
+          tokens=u.input_tokens||0;cached=(u.input_tokens_details&&u.input_tokens_details.cached_tokens)||0;addCostGpt(model,u,nSearch,gtl)}
         else if(ev.type==='response.failed'){throw new Error('OpenAI 出错了：'+(((ev.response||{}).error||{}).message||''))}
         else if(ev.type==='error'){throw new Error('OpenAI 出错了：'+(ev.message||(ev.error&&ev.error.message)||''))}}}
     if(!ended)throw new Error('GPT 的回复中途断了，再发一次试试。');
@@ -2072,7 +2077,7 @@ async function gptStream(model,system,messages,onText,opt){opt=opt||{};
   return{text:out,tokens:tokens,cached:cached,srcs:srcs.slice(0,5),searches:searches}}
 async function stream(model,system,messages,onText,opt){opt=opt||{};
   if(opt.cc&&cfg.prov==='codex')return codexStream(sysText(system),messages,onText,opt);
-  if(/^gpt-/.test(model))return gptStream(model,sysText(system),messages,onText,opt);
+  if(/^gpt-/.test(model))return gptStream(model,system,messages,onText,opt);
   if(opt.cc&&cfg.prov==='cc')return ccStream(sysText(system),messages,onText,opt);
   var tools=[];if(opt.web)tools.push(Object.assign({type:'web_search_20250305',name:'web_search',max_uses:opt.uses||3},opt.domain?{allowed_domains:[opt.domain]}:{}));
   if(opt.tools)tools=tools.concat(opt.tools);
@@ -2129,7 +2134,7 @@ function sysParts(){
   var fo=(mem.files||[]).filter(function(f){return f.on&&f.kind==='ref'});
   if(fo.length)s+='\n\n【资料库】（用户上传的参考资料，聊天时需要就查阅参考）'+fo.map(function(f){return'\n\n《'+f.name+'》\n'+f.text}).join('');
   var sk=(mem.skills||[]).filter(function(x){return x.on});
-  if(sk.length)s+='\n\n【技能】你装了下面这些技能（这里只有名字和用途）。猫猫的请求和某个技能相关时，先调用 load_skill 读它的完整说明，再照着做；说明里提到同一技能里的其他文件，需要时用 read_skill_file 读。不相关就当没有，也不用跟她提技能这回事。'+sk.map(function(x){return'\n- '+x.name+'：'+(x.desc||'（没写用途）')}).join('');
+  if(sk.length)s+='\n\n【技能】你装了下面这些技能（这里只有名字和用途）。猫猫的请求和某个技能相关时，先调用 load_skill 读它的完整说明，再照着做；说明里提到同一技能里的其他文件，需要时用 read_skill_file 读。聊天记录里「app 附注」已经附上原文的技能文件，直接用，不用重读。不相关就当没有，也不用跟她提技能这回事。'+sk.map(function(x){return'\n- '+x.name+'：'+(x.desc||'（没写用途）')}).join('');
   if(mem.main)d+='\n\n【主摘要】\n'+mem.main;
   if(mem.diary)d+='\n\n【生活日记】（最近的情绪脉络）\n'+mem.diary;
   if(cur&&cur.summary)d+='\n\n【这段对话更早的前情提要】\n'+cur.summary;
@@ -2239,16 +2244,16 @@ async function send(t,thought){
   var tb=Date.now();
   try{
     var hk=(window.Rosy&&Rosy.hooks)||{},hx={};try{hx=(hk.before&&hk.before(t,c))||{}}catch(e){console.log('[hooks]',e)}
-    var sp=sysParts(),hs=hx.sys||'',ht='';
+    var sp=sysParts(),hs=hx.sys||'',ht='',skl=[];
     if(hs&&cfg.prov!=='cc'&&cfg.prov!=='codex'&&!/^gpt-/.test(MODELS[cfg.model])){ // 只有 Claude API 这样拆
       var hi=hs.search(/\n\n(?=【上次的进度记录|（目前没有进度记录)/);
       if(hs.length<1200||(hi>=0&&hi<1200)){ht=hs;hs=''}else if(hi>0){ht=hs.slice(hi).trim();hs=hs.slice(0,hi)}}
     if(hs)sp.push('\n\n'+hs);
-    var r=await stream(MODELS[cfg.model],sp,apiMsgs(c,imgs),function(out){if(!got){got=true;islShow(hx.busy||'正在回复…')}var o=out;try{if(hk.strip)o=hk.strip(o)}catch(e){}w.innerHTML=fmt(stripMarks(o));msgs.scrollTop=msgs.scrollHeight},{cc:true,tail:ht,web:!!cfg.web||!!hx.web,uses:hx.uses,max:hx.max,onSearch:function(){islShow(hx.searching||'正在搜索…')},tools:skillTools(),onTool:runSkill,onToolStart:function(){islShow('翻技能说明书…')}});
+    var r=await stream(MODELS[cfg.model],sp,apiMsgs(c,imgs),function(out){if(!got){got=true;islShow(hx.busy||'正在回复…')}var o=out;try{if(hk.strip)o=hk.strip(o)}catch(e){}w.innerHTML=fmt(stripMarks(o));msgs.scrollTop=msgs.scrollHeight},{cc:true,tail:ht,web:!!cfg.web||!!hx.web,uses:hx.uses,max:hx.max,onSearch:function(){islShow(hx.searching||'正在搜索…')},tools:skillTools(),onTool:function(t,i){return runSkill(t,i,skl)},onToolStart:function(){islShow('翻技能说明书…')}});
     try{if(hk.reply)r.text=hk.reply(r.text,c)||r.text}catch(e){console.log('[hooks]',e)}
     var rt0=r.text;r.text=applyMarks(takeDrawer(r.text));if(r.text!==rt0){if(!r.text)r.text='嗯。';w.innerHTML=fmt(r.text)}
     if(/心声/.test(r.text)){var ct=cleanThought(r.text);if(ct!==r.text){console.log('[心声] 清掉了回复里模仿的心声格式');r.text=ct||r.text;w.innerHTML=fmt(r.text)}}
-    var am={role:'assistant',content:r.text,ts:tb};if(r.srcs.length){am.srcs=r.srcs;w.innerHTML=fmt(r.text)+srcHtml(r.srcs)}c.msgs.push(am);c.narKey=nk.key;saveAll();toast('回复好了',1500);
+    if(skl.length)um.sk=skl;var am={role:'assistant',content:r.text,ts:tb};if(r.srcs.length){am.srcs=r.srcs;w.innerHTML=fmt(r.text)+srcHtml(r.srcs)}c.msgs.push(am);c.narKey=nk.key;saveAll();toast('回复好了',1500);
     $('foot').textContent='本次约 '+r.tokens+' tokens'+(r.cached?'，其中 '+r.cached+' 走缓存（便宜'+(cacheRate(MODELS[cfg.model])<.1?'九成五':'九成')+'）':'')+(um.recall?'，想起了旧事':'')+(r.searches?'，搜索了 '+r.searches+' 次':'');
     maybeCompress(c);
   }catch(err){
@@ -2273,9 +2278,10 @@ function meHtml(m){var sp=m.content||'';
 function cleanThought(t){return String(t||'').replace(/[（(]\s*心声(?:记录)?[：:][^）)]*[）)]/g,'').replace(/^\s*[【\[]?心声(?:记录)?[】\]]?[：:].*$/gm,'').replace(/\n{3,}/g,'\n\n').trim()}
 function pics(a){return a&&a.length?'<div class="pics">'+a.map(function(s){return'<img alt="" src="'+s+'">'}).join('')+'</div>':''}
 function apiMsgs(c,imgs){
-  var arr=c.msgs.slice(c.sumUpTo);while(arr.length>1&&arr[0].role!=='user')arr.shift();var last=arr.length-1;
+  var arr=c.msgs.slice(c.sumUpTo);while(arr.length>1&&arr[0].role!=='user')arr.shift();var last=arr.length-1,seen={_n:0};
   return arr.map(function(m,i){
     var txt=m.content||'',tv=m.role==='user'&&m.thought?'（心声记录：她心里想的是「'+m.thought+'」，'+(txt?'说出口的是下面这句。':'嘴上什么也没说。')+'）':'',pre=m.role==='user'?[m.nar,m.now,m.live,m.match,m.recall,tv].filter(Boolean).join('\n'):'';if(pre)txt=pre+'\n'+txt;
+    if(m.role==='user'){var kn=skNote(m,seen);if(kn)txt=kn+txt}
     if(m.role==='user'&&m.imgs&&m.imgs.length){
       if(i===last&&imgs&&imgs.length){
         var b=imgs.map(function(x){return{type:'image',source:{type:'base64',media_type:'image/jpeg',data:x.b64}}});
@@ -2342,12 +2348,23 @@ function skillTools(){if(!(mem.skills||[]).some(function(x){return x.on}))return
     {name:'read_skill_file',description:'读取某个技能里的其他文件（SKILL.md 里提到的参考文件等）。',input_schema:{type:'object',properties:{name:{type:'string',description:'技能名字'},path:{type:'string',description:'文件路径，照 load_skill 给的清单写'}},required:['name','path']}}]}
 function skFind(n){n=String(n||'').trim().toLowerCase();var L=(mem.skills||[]).filter(function(x){return x.on});
   return L.find(function(x){return x.name.toLowerCase()===n})||L.find(function(x){return x.name.toLowerCase().indexOf(n)>=0||n.indexOf(x.name.toLowerCase())>=0})}
-function runSkill(tool,inp){var s=skFind(inp.name);if(!s)return'没有叫「'+inp.name+'」的技能。已安装：'+(mem.skills||[]).filter(function(x){return x.on}).map(function(x){return x.name}).join('、');
+function runSkill(tool,inp,log){var s=skFind(inp.name);if(!s)return'没有叫「'+inp.name+'」的技能。已安装：'+(mem.skills||[]).filter(function(x){return x.on}).map(function(x){return x.name}).join('、');
   var others=Object.keys(s.files).filter(function(k){return k!=='SKILL.md'});
-  if(tool==='load_skill')return s.files['SKILL.md']+(others.length?'\n\n（这个技能里还有这些文件，需要时用 read_skill_file 读：'+others.join('、')+'）':'');
+  if(tool==='load_skill'){if(log)log.push({n:s.name,p:'SKILL.md'});return skLoadText(s)}
   var pth=String(inp.path||'').replace(/^\.?\//,''),f=s.files[pth];
   if(f==null){var k=others.find(function(x){return x.toLowerCase()===pth.toLowerCase()||x.split('/').pop().toLowerCase()===pth.split('/').pop().toLowerCase()});f=k?s.files[k]:null}
+  if(f!=null&&log)log.push({n:s.name,p:k||pth});
   return f==null?'这个技能里没有 '+pth+'。有的是：'+others.join('、'):(f.length>80000?f.slice(0,80000)+'\n……（太长，后面省略了）':f)}
+function skLoadText(s){var others=Object.keys(s.files).filter(function(k){return k!=='SKILL.md'});
+  return s.files['SKILL.md']+(others.length?'\n\n（这个技能里还有这些文件，需要时用 read_skill_file 读：'+others.join('、')+'）':'')}
+/* 读过的技能文件，下一句起按原文附在那句话前面：从此是对话的一部分，走缓存，不用每次重读重付。
+   同一个文件只附第一次；内容按现在装着的技能现取，技能关掉了就不附。总量封顶，超了的下次再现读 */
+var SK_KEEP=300000;
+function skFile(r){var s=(mem.skills||[]).find(function(x){return x.on&&x.name===r.n});if(!s)return null;
+  if(r.p==='SKILL.md')return skLoadText(s);var f=s.files[r.p];return f==null?null:(f.length>80000?f.slice(0,80000)+'\n……（太长，后面省略了）':f)}
+function skNote(m,seen){if(!m.sk||!m.sk.length)return'';var out=[];
+  m.sk.forEach(function(r){var key=r.n+'\n'+r.p;if(seen[key])return;var t=skFile(r);if(t==null)return;if(seen._n+t.length>SK_KEEP)return;seen[key]=1;seen._n+=t.length;out.push('【技能「'+r.n+'」'+r.p+'】\n'+t)});
+  return out.length?'〔app 附注：回这句之前，你用技能工具读过下面这些文件。原文留在这里，后面接着用，不用再读。〕\n\n'+out.join('\n\n')+'\n\n〔附注结束，下面才是她这句话〕\n':''}
 async function readSkill(file){
   var files={},name=file.name;
   if(/\.(md|markdown)$/i.test(name))files['SKILL.md']=await file.text();
@@ -2436,7 +2453,7 @@ document.addEventListener('click',function(e){if(!mpop.hidden&&!mpop.contains(e.
 var app=document.querySelector('.app'),tabBtns=[].slice.call(document.querySelectorAll('#tabs button')),G=greet();
 var SUBS=['新的一天，想聊点什么？','该吃点东西了，吃完再聊也行。','下午好，歇一会儿也没关系。','今天辛苦了，我在这里。'];
 function bucketOf(){var hr=new Date().getHours();return hr>=5&&hr<11?0:hr>=11&&hr<14?1:hr>=14&&hr<18?2:3}
-function go(v){
+function go(v){if(v==='book')v='home'; // 读书房已经去掉了
   app.dataset.v=v;document.body.dataset.v=v;$('vHome').hidden=v!=='home';$('vChat').hidden=v!=='chat';$('vGate').hidden=v!=='gate';$('vBook').hidden=v!=='book';$('vFoot').hidden=v!=='foot';$('vGame').hidden=v!=='game';$('vPlay').hidden=v!=='play';if(typeof wfxSync==='function')setTimeout(wfxSync,0);
   tabBtns.forEach(function(b){b.classList.toggle('on',b.dataset.v===v||(v==='gate'&&b.dataset.v==='chat'))});
   if(gateUI&&v!=='gate')gateUI.run(false);
@@ -3673,7 +3690,7 @@ setInterval(function(){if((!document.hidden||window.__rosyKeep)&&(liveWatched().
 window.Rosy={
   go:function(v){go(v)},toast:function(t,ms){toast(t,ms)},
   addImages:async function(fs){for(var i=0;i<fs.length;i++){if(pending.length>=4){toast('最多 4 张');break}try{pending.push(await shrink(fs[i]))}catch(e){toast('这张图读不了')}}renderThumbs()},
-  importBook:function(f){bkImport(f)},
+  importBook:function(f){toast('读书房已经去掉了',2200)},
   live:function(){var ws=liveWatched(),ids={},out=[];ws.forEach(function(w){ids[w.ev.id]=1;out.push(w.ev)});uclNow.forEach(function(e){if(!ids[e.id])out.push(e)});
     return out.map(function(e){return{id:e.id,home:zh(e.home.t.displayName),away:zh(e.away.t.displayName),hs:e.home.s,as:e.away.s,clock:e.clock||'',state:e.state,lg:lgName(e)}})},
   upcoming:function(){var list=[],seen={},now=Date.now(),tmo=function(p){return Promise.race([p.catch(function(){return null}),new Promise(function(r){setTimeout(function(){r(null)},6000)})])};
@@ -3799,9 +3816,10 @@ function addCost(model,inp,cr,cw,out,srch,cw1){ // cw1：cw 里存 1 小时的�
   cfg.spent=(cfg.spent||0)+c;save('pc_cfg',cfg);renderBal()}
 /* GPT 的余额单独记：[输入, 缓存输入, 输出] 美元/百万 token（2026-12 官网价） */
 var OPRICE={'gpt-5.6-sol':[5,.5,30],'gpt-6.3-astra':[8,.4,40]};
-function addCostGpt(model,u,srch){
-  var p=OPRICE[model]||[8,.5,40],d=u.input_tokens_details||{},cr=d.cached_tokens||0,cw=d.cache_write_tokens||0;
-  cfg.ospent=(cfg.ospent||0)+(Math.max(0,(u.input_tokens||0)-cr-cw)*p[0]+cr*p[1]+cw*p[0]*1.25+(u.output_tokens||0)*p[2])/1e6+(srch||0)*.01;save('pc_cfg',cfg);renderBal()}
+function addCostGpt(model,u,srch,ttl){
+  var p=OPRICE[model]||[8,.5,40],d=u.input_tokens_details||{},cr=d.cached_tokens||0,cw=d.cache_write_tokens||0,
+    wd=d.cache_write_tokens_details||u.cache_write_tokens_details||null,c12=wd?(wd.ttl_12h_tokens||0):(ttl==='12h'?cw:0);
+  cfg.ospent=(cfg.ospent||0)+(Math.max(0,(u.input_tokens||0)-cr-cw)*p[0]+cr*p[1]+(cw-c12)*p[0]*1.25+c12*p[0]*2.5+(u.output_tokens||0)*p[2])/1e6+(srch||0)*.01;save('pc_cfg',cfg);renderBal()}
 function renderBalGpt(){
   var el=$('hBalO');if(!el)return;
   if(!cfg.okey&&!cfg.obudget){el.style.display='none';return}
@@ -3884,7 +3902,8 @@ if(!mem.cards)mem.cards=[];if(!mem.diaryOld)mem.diaryOld=[];
 function saveMem(){save('pc_mem',mem);if(typeof sySoon==='function')sySoon()}
 /* 缓存留 5 分钟还是 1 小时：1 小时的存一次贵一些（原价 2 倍，5 分钟的是 1.25 倍），但隔一阵再回话不用重存。
    看最近 300 句之间隔多久，挑算下来便宜的那种；一阵聊天没断过就不换，换了要重存 */
-var cacheT=null;
+var cacheT=null,GPT_NOPC=false;
+function gptTtl(){return'30m'}
 function cacheTtl(){
   var now=Date.now();if(cacheT&&now-cacheT.at<36e5){cacheT.at=now;return cacheT.v}
   var ts=[],far=0,mid=0;convs.forEach(function(c){(c.msgs||[]).forEach(function(m){if(m.role==='user'&&m.ts)ts.push(m.ts)})});
@@ -4280,7 +4299,7 @@ $('i-ok').onclick=function(){
   if(mem.cards.length>1500){mem.cards.sort(function(a,b){return b.sal-a.sal||b.ts-a.ts});mem.cards=mem.cards.slice(0,1500)}
   saveMem();renderCards();IMP.cands=[];impRenderList();$('i-prog').textContent='';$('isheet').hidden=true;toast('收下了 '+n+' 张记忆卡片 📒',2400)};
 /* 设置 */
-var APP_VER='12/29 · 省钱缓存';
+var APP_VER='12/31 · 技能留存';
 (function(){try{var L='auto';try{L=localStorage.getItem('pc_layout')||'auto'}catch(e){}if(L==='on'||(L==='auto'&&matchMedia('(min-width:700px) and (pointer:fine)').matches)){var sc=document.createElement('script');sc.src='desktop.js?v='+encodeURIComponent(APP_VER);sc.defer=true;document.head.appendChild(sc)}else{var mp=document.createElement('script');mp.src='mobile-purple.js?v='+encodeURIComponent(APP_VER);document.head.appendChild(mp)}}catch(e){}})();
 function syncCodexSettingsUI(){$('f-codexbox').hidden=$('f-prov').value!=='codex'}
 async function codexCheck(fromForm,quiet){
