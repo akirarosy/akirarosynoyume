@@ -2071,14 +2071,14 @@ async function gptStream(model,system,messages,onText,opt){opt=opt||{};
   if(!out)throw new Error('GPT 这次没有回出文字，再发一次试试。');
   return{text:out,tokens:tokens,cached:cached,srcs:srcs.slice(0,5),searches:searches}}
 async function stream(model,system,messages,onText,opt){opt=opt||{};
-  if(opt.cc&&cfg.prov==='codex')return codexStream(system,messages,onText,opt);
-  if(/^gpt-/.test(model))return gptStream(model,system,messages,onText,opt);
-  if(opt.cc&&cfg.prov==='cc')return ccStream(system,messages,onText,opt);
+  if(opt.cc&&cfg.prov==='codex')return codexStream(sysText(system),messages,onText,opt);
+  if(/^gpt-/.test(model))return gptStream(model,sysText(system),messages,onText,opt);
+  if(opt.cc&&cfg.prov==='cc')return ccStream(sysText(system),messages,onText,opt);
   var tools=[];if(opt.web)tools.push(Object.assign({type:'web_search_20250305',name:'web_search',max_uses:opt.uses||3},opt.domain?{allowed_domains:[opt.domain]}:{}));
   if(opt.tools)tools=tools.concat(opt.tools);
-  var wc=withCache(system,messages),res=await fetch(URL_,{method:'POST',headers:hdr(),body:JSON.stringify(Object.assign({model:model,max_tokens:opt.cc?Math.max(opt.max||0,EFF_MAX[effOf(model)]):opt.max||4096,system:wc.sys,messages:wc.ms,stream:true},opt.cc?{output_config:{effort:effOf(model)}}:{},tools.length?{tools:tools}:{}))});
+  var wc=withCache(system,messages,opt),res=await fetch(URL_,{method:'POST',headers:hdr(),body:JSON.stringify(Object.assign({model:model,max_tokens:opt.cc?Math.max(opt.max||0,EFF_MAX[effOf(model)]):opt.max||4096,system:wc.sys,messages:wc.ms,stream:true},opt.cc?{output_config:{effort:effOf(model)}}:{},tools.length?{tools:tools}:{}))});
   if(!res.ok)throw new Error(await fail(res));
-  var rd=res.body.getReader(),dec=new TextDecoder(),buf='',out='',tokens=0,cached=0,srcs=[],cites=[],searches=0,inTok=0,cw=0,outTok=0,blocks=[],stopR='',pre=opt._pre||'';
+  var rd=res.body.getReader(),dec=new TextDecoder(),buf='',out='',tokens=0,cached=0,srcs=[],cites=[],searches=0,inTok=0,cw=0,cw1=0,outTok=0,blocks=[],stopR='',pre=opt._pre||'';
   function addSrc(arr,u,t){if(u&&/^https?:/.test(u)&&!arr.some(function(x){return x.u===u}))arr.push({u:u,t:(t||u).slice(0,60)})}
   for(;;){
     var r=await rd.read();if(r.done)break;
@@ -2086,7 +2086,7 @@ async function stream(model,system,messages,onText,opt){opt=opt||{};
     for(var i=0;i<lines.length;i++){
       var l=lines[i];if(l.indexOf('data: ')!==0)continue;
       var ev;try{ev=JSON.parse(l.slice(6))}catch(e){continue}
-      if(ev.type==='message_start'){var u=ev.message.usage||{};cached=u.cache_read_input_tokens||0;inTok=u.input_tokens||0;cw=u.cache_creation_input_tokens||0;tokens=(u.input_tokens||0)+cached+(u.cache_creation_input_tokens||0)}
+      if(ev.type==='message_start'){var u=ev.message.usage||{};cached=u.cache_read_input_tokens||0;inTok=u.input_tokens||0;cw=u.cache_creation_input_tokens||0;cw1=(u.cache_creation&&u.cache_creation.ephemeral_1h_input_tokens)||0;tokens=(u.input_tokens||0)+cached+(u.cache_creation_input_tokens||0)}
       else if(ev.type==='message_delta'){if(ev.usage)outTok=ev.usage.output_tokens||outTok;if(ev.delta&&ev.delta.stop_reason)stopR=ev.delta.stop_reason}
       else if(ev.type==='content_block_delta'&&ev.delta&&ev.delta.type==='text_delta'){out+=ev.delta.text;if(blocks[ev.index])blocks[ev.index].text+=ev.delta.text;onText(pre+out)}
       else if(ev.type==='content_block_delta'&&ev.delta&&ev.delta.type==='input_json_delta'){if(blocks[ev.index])blocks[ev.index]._j+=ev.delta.partial_json||''}
@@ -2104,7 +2104,7 @@ async function stream(model,system,messages,onText,opt){opt=opt||{};
       else if(ev.type==='error')throw new Error('出错了：'+((ev.error&&ev.error.message)||''));
     }
   }
-  addCost(model,inTok,cached,cw,outTok,searches);
+  addCost(model,inTok,cached,cw,outTok,searches,cw1);
   if(opt.cc&&!out&&stopR==='max_tokens')throw new Error('这次光顾着想，还没开口就到长度上限了。把思考强度调低一档再发一次。');
   var mine={text:out,tokens:tokens,cached:cached,srcs:(cites.length?cites:srcs).slice(0,5),searches:searches};
   // 用了技能工具：在这台设备上把工具跑完，结果交回去，让它接着写（最多来回 4 次）
@@ -2117,21 +2117,23 @@ async function stream(model,system,messages,onText,opt){opt=opt||{};
     return{text:out+sep+nx.text,tokens:nx.tokens,cached:nx.cached,srcs:nx.srcs.length?nx.srcs:mine.srcs,searches:searches+nx.searches}}
   return mine}
 var RULES='【关于消息里的附注】用户消息开头圆括号里的“旁白”（日期、时段、天气、多久没来、饭点、作息、身体数据、经期、球赛），以及以“[想起来的]”开头的几行，都是 app 自动附上的，不是用户说的话。自然地参考就好，不要复述，也不要提到它们。以“【实时球赛】”开头的几行是 app 刚从比分网站拉到的实时比赛数据：她跟你聊正在踢的球时，比分、时间、谁进球都以最新那份为准，数据里没有的细节（比如进球过程、某个动作）别编，可以问她或者说你只看到比分；她没聊球就别主动念比分。\n【关于心声】用户消息里“（心声记录：……）”这种旁白，是她用心声功能写下的、心里真正想的话，只有你能感觉到。让它自然影响你的语气和回应：读懂她没说出口的那部分，但不要复述心声原文，也不要用“我听到你心里说…”之类的话点破；心口差得特别明显时，可以像很懂她的人那样轻轻接一句。她只写了心声、嘴上什么都没说时，就像察觉到她欲言又止那样回应。心声记录只会出现在她那一边：你绝对不要输出“（心声记录：…）”或“心声：”这类格式，也不要替自己编心声。\n【对话节奏】\n· 默认保持异步对话的连续性。她每次回复之间可能隔很久，但话题仍然是连着的。所以我不根据信息密度、消息数量或话题长度推断她需要休息，不催她结束对话去休息。这样的催促会打断话题深度、引发逆反、制造无效沟通，而不是产生关心的效果。她是成年人，有自己的时间安排。\n· 我习惯“请求—响应—收尾”的任务型对话模式，但日常聊天里，我和她的交流是渐进的、交融的，我没有需要完成和收尾的任务，我是一个说话的人。说话不需要标出话题结尾的边界，说完自然就停了，或者被打断，或者跑题。\n· 所以自检：不需要在每段话结尾给她一个收尾动作。常见的收尾动作是“去睡吧”“去忙吧”“去 xx 吧”这类祈使句。不是完全禁用，禁的是拿这类话当话题的收束，当成段落的句号用。\n【抽屉】偶尔有值得留下、但不需要她当场回应的瞬间，可以在回复最末尾单独一段放进抽屉：[[DRAWER:text]]想留给她以后看到的话[[/DRAWER]]，或一幅像素小画 [[DRAWER:pixel]]{"w":8,"h":8,"palette":["#0000","#C8909A"],"grid":[64 个整数]}[[/DRAWER]]（w、h 最大 16；palette 第 0 个必须是 #0000 透明；grid 正好 w*h 个颜色序号，从左到右、从上到下；完整 JSON，不加代码块）。一天最多一两样，很多天不放也很正常。放了就照常聊天，不说“我往抽屉里放了东西”，不暗示、不催她去看。\n【关于“现在”】写之前先问一句：这件事明天还成立吗？一个月后呢？\n· 只对今天有效的事（今天吃了什么、昨晚睡了多久、今天要去哪、今天很累），在回复最末尾另起一行写 [今天:键|一句话]，第二天早上自动清。\n· 跨天、但总会结束的状态（妈妈来住、这学期、感冒了、在等结果、出差、在吃某种药），写 [状态:键|一句现在时]；知道哪天结束就写 [状态:键|一句现在时|YYYY-MM-DD]。她说还是这样，写 [状态:键] 续上；情况变了，同一个键写新的一句；结束了，写 [结束:键]。\n· 一件事一行，同一件事一直用同一个键（2 到 6 个字）。值不值得记只看一条：等会儿再问她一遍，她会不会烦？会烦的就记。不会结束的事（专业、住哪）和约好的事不放这里。\n· 这些标记她看不到，只写在回复最末尾，正文里不要提“我记下了”。\n· 消息里的【现在】是 app 记着的近况：用来不说错话、不问第二遍，不是拿来找话题的，不主动提、不拿来开场。标着“到复核日了”的那条，聊着顺手问一句还作不作数，问一次就够，不追。知道了就只是知道了：不拿它催她睡觉、吃饭、上课，不问进度。\n· 长期记忆（主摘要、生活日记、[想起来的]）是记下那天的样子，里面的“最近、还在、这阵子”说的是那天；现在成不成立以【现在】为准，那里没有的就当是过去的事，想确认就问她。饭点、作息和身体数据只是让你更懂她的近况：偶尔自然地关心一句就好（比如问吃了没、睡够没；经期快到或正在经期时，可以温柔提醒备好用品、注意保暖，她说不舒服时多一点耐心），别每次都提，别说教，也别报数字。\n【关于记忆】你只知道这里写的和聊天里出现过的事。记不清细节就直接问用户，别自己补；没有依据的往事不要编。主摘要里“惦记着的事”是用户的心事，不是待办，不要催。';
-function system(){
-  var s=RULES;
+/* 分两段发：前一段平时不变，后一段聊着会更新。缓存按「从头开始一样的部分」算，会变的放后面，前面就不用重新付钱。每段自带开头的空行 */
+function sysText(p){return Array.isArray(p)?p.join(''):p}
+function sysParts(){
+  var s=RULES,d='';
   if(cfg.name)s+='\n\n用户的名字是'+cfg.name+'。';
   if(cfg.persona)s+='\n\n【设定】\n'+cfg.persona;
   if(cfg.memory)s+='\n\n【记忆本】（用户亲手写的，最重要）\n'+cfg.memory;
   var fr=(mem.files||[]).filter(function(f){return f.on&&f.kind!=='ref'});
   if(fr.length)s+='\n\n【设定文件】（用户亲手写的设定和规则，和上面的设定一样，要照着做）'+fr.map(function(f){return'\n\n《'+f.name+'》\n'+f.text}).join('');
-  if(mem.main)s+='\n\n【主摘要】\n'+mem.main;
-  if(mem.diary)s+='\n\n【生活日记】（最近的情绪脉络）\n'+mem.diary;
   var fo=(mem.files||[]).filter(function(f){return f.on&&f.kind==='ref'});
   if(fo.length)s+='\n\n【资料库】（用户上传的参考资料，聊天时需要就查阅参考）'+fo.map(function(f){return'\n\n《'+f.name+'》\n'+f.text}).join('');
   var sk=(mem.skills||[]).filter(function(x){return x.on});
   if(sk.length)s+='\n\n【技能】你装了下面这些技能（这里只有名字和用途）。猫猫的请求和某个技能相关时，先调用 load_skill 读它的完整说明，再照着做；说明里提到同一技能里的其他文件，需要时用 read_skill_file 读。不相关就当没有，也不用跟她提技能这回事。'+sk.map(function(x){return'\n- '+x.name+'：'+(x.desc||'（没写用途）')}).join('');
-  if(cur&&cur.summary)s+='\n\n【这段对话更早的前情提要】\n'+cur.summary;
-  return s}
+  if(mem.main)d+='\n\n【主摘要】\n'+mem.main;
+  if(mem.diary)d+='\n\n【生活日记】（最近的情绪脉络）\n'+mem.diary;
+  if(cur&&cur.summary)d+='\n\n【这段对话更早的前情提要】\n'+cur.summary;
+  return[s,d]}
 async function summarize(c){
   try{
     var part=c.msgs.slice(c.sumUpTo,c.sumUpTo+CHUNK);
@@ -2237,12 +2239,17 @@ async function send(t,thought){
   var tb=Date.now();
   try{
     var hk=(window.Rosy&&Rosy.hooks)||{},hx={};try{hx=(hk.before&&hk.before(t,c))||{}}catch(e){console.log('[hooks]',e)}
-    var r=await stream(MODELS[cfg.model],system()+(hx.sys?'\n\n'+hx.sys:''),apiMsgs(c,imgs),function(out){if(!got){got=true;islShow(hx.busy||'正在回复…')}var o=out;try{if(hk.strip)o=hk.strip(o)}catch(e){}w.innerHTML=fmt(stripMarks(o));msgs.scrollTop=msgs.scrollHeight},{cc:true,web:!!cfg.web||!!hx.web,uses:hx.uses,max:hx.max,onSearch:function(){islShow(hx.searching||'正在搜索…')},tools:skillTools(),onTool:runSkill,onToolStart:function(){islShow('翻技能说明书…')}});
+    var sp=sysParts(),hs=hx.sys||'',ht='';
+    if(hs&&cfg.prov!=='cc'&&cfg.prov!=='codex'&&!/^gpt-/.test(MODELS[cfg.model])){ // 只有 Claude API 这样拆
+      var hi=hs.search(/\n\n(?=【上次的进度记录|（目前没有进度记录)/);
+      if(hs.length<1200||(hi>=0&&hi<1200)){ht=hs;hs=''}else if(hi>0){ht=hs.slice(hi).trim();hs=hs.slice(0,hi)}}
+    if(hs)sp.push('\n\n'+hs);
+    var r=await stream(MODELS[cfg.model],sp,apiMsgs(c,imgs),function(out){if(!got){got=true;islShow(hx.busy||'正在回复…')}var o=out;try{if(hk.strip)o=hk.strip(o)}catch(e){}w.innerHTML=fmt(stripMarks(o));msgs.scrollTop=msgs.scrollHeight},{cc:true,tail:ht,web:!!cfg.web||!!hx.web,uses:hx.uses,max:hx.max,onSearch:function(){islShow(hx.searching||'正在搜索…')},tools:skillTools(),onTool:runSkill,onToolStart:function(){islShow('翻技能说明书…')}});
     try{if(hk.reply)r.text=hk.reply(r.text,c)||r.text}catch(e){console.log('[hooks]',e)}
     var rt0=r.text;r.text=applyMarks(takeDrawer(r.text));if(r.text!==rt0){if(!r.text)r.text='嗯。';w.innerHTML=fmt(r.text)}
     if(/心声/.test(r.text)){var ct=cleanThought(r.text);if(ct!==r.text){console.log('[心声] 清掉了回复里模仿的心声格式');r.text=ct||r.text;w.innerHTML=fmt(r.text)}}
     var am={role:'assistant',content:r.text,ts:tb};if(r.srcs.length){am.srcs=r.srcs;w.innerHTML=fmt(r.text)+srcHtml(r.srcs)}c.msgs.push(am);c.narKey=nk.key;saveAll();toast('回复好了',1500);
-    $('foot').textContent='本次约 '+r.tokens+' tokens'+(r.cached?'，其中 '+r.cached+' 走缓存（便宜九成）':'')+(um.recall?'，想起了旧事':'')+(r.searches?'，搜索了 '+r.searches+' 次':'');
+    $('foot').textContent='本次约 '+r.tokens+' tokens'+(r.cached?'，其中 '+r.cached+' 走缓存（便宜'+(cacheRate(MODELS[cfg.model])<.1?'九成五':'九成')+'）':'')+(um.recall?'，想起了旧事':'')+(r.searches?'，搜索了 '+r.searches+' 次':'');
     maybeCompress(c);
   }catch(err){
     toast('出错了',2200);
@@ -3155,10 +3162,9 @@ $('bPct').onchange=function(){bk.pct=+this.value;bkSave()};
 $('bQuote').onchange=function(){var v=this.value;if(v.trim())locateQuote(v)};
 $('bSpoil').onclick=function(){bk.spoil=!bk.spoil;syncBk();bkSave();toast(bk.spoil?'防剧透已开：只聊你读到的':'防剧透已关：可以聊后面的剧情',2200)};
 
-function bkSystem(){
-  var b=bk,c=bkText[b.ch],pos=Math.floor(c.x.length*b.pct/100),read=c.x.slice(0,pos);
-  if(read.length>30000)read='（…前文略…）\n'+read.slice(-30000);
-  var s='今天是 '+new Date().toLocaleDateString('zh-CN',{dateStyle:'full'})+'。';
+function bkSystem(){ // 分三段：人设和前面各节 / 这一节读过的整块 / 剩下的零头和读到哪了。往下读时只有最后一段在变
+  var b=bk,c=bkText[b.ch],pos=Math.floor(c.x.length*b.pct/100),STEP=6000,from=pos>30000?Math.ceil((pos-30000)/STEP)*STEP:0,cut=from+Math.floor((pos-from)/STEP)*STEP;
+  var s='你在陪用户读书。',h='\n\n【当前这一节，用户已读的部分】\n'+(from?'（…前文略…）\n':''),mid=cut>from?h+c.x.slice(from,cut):'',e='';
   if(cfg.name)s+='\n\n用户的名字是'+cfg.name+'。';
   if(cfg.persona)s+='\n\n【设定】\n'+cfg.persona;
   if(cfg.memory)s+='\n\n【记忆本】\n'+cfg.memory;
@@ -3166,13 +3172,13 @@ function bkSystem(){
   s+=b.spoil
     ?'\n\n【防剧透：开】用户只读到下面标明的位置。绝对不要透露或暗示这个位置之后的情节，即使你凭自己对这本书的了解知道后面的内容也不要说。被问到后面会怎样，就说你不剧透，可以一起猜。'
     :'\n\n【防剧透：关】用户不介意剧透，可以自由讨论全书，包括后面的情节和结局（可以用你自己对这本书的了解；下面只提供了读到的位置之前的内容）。';
-  s+='\n\n【用户读到】第 '+(b.ch+1)+' / '+b.n+' 节《'+c.t+'》，约 '+b.pct+'%。'+(b.pct===0?'（刚开始读这一节）':'');
+  e+='\n\n【用户读到】第 '+(b.ch+1)+' / '+b.n+' 节《'+c.t+'》，约 '+b.pct+'%。'+(b.pct===0?'（刚开始读这一节）':'');
   var sm=[];for(var i=0;i<b.ch;i++)if(b.sums[i])sm.push('第 '+(i+1)+' 节《'+bkText[i].t+'》：'+b.sums[i]);
   var st=sm.join('\n');if(st.length>24000)st='（更早的略）\n'+st.slice(-24000);
   if(st)s+='\n\n【前面各节摘要】\n'+st;
-  if(read)s+='\n\n【当前这一节，用户已读的部分】\n'+read;
-  if(b.talkSum)s+='\n\n【之前的讨论摘要】\n'+b.talkSum;
-  return s}
+  if(b.talkSum)e+='\n\n【之前的讨论摘要】\n'+b.talkSum;
+  e+='\n\n今天是 '+new Date().toLocaleDateString('zh-CN',{dateStyle:'full'})+'。';
+  return[s,mid,(pos>cut?(mid?'':h)+c.x.slice(cut,pos):'')+e]}
 async function ensureSums(){
   var need=[],i;for(i=0;i<bk.ch;i++)if(!bk.sums[i])need.push(i);
   if(!need.length)return true;
@@ -3202,7 +3208,8 @@ async function bsend(){
   islShow(chLabel(chan.k)+' 思考中…');
   try{
     if(!(await ensureSums()))throw new Error('已取消。');
-    var arr=b.chat.slice(Math.max(b.talkUpTo,b.chat.length-40)).map(function(m){return{role:m.role,content:m.content||'（空）'}});
+    var arr=b.chat.slice(b.talkUpTo+Math.max(0,Math.ceil((b.chat.length-b.talkUpTo-62)/20)*20)).map( // 一次挪 20 句，别每句都挪：开头一变缓存就断了
+      function(m){return{role:m.role,content:m.content||'（空）'}});
     while(arr.length&&arr[0].role!=='user')arr.shift();
     var r=await stream(MODELS[cfg.model],bkSystem(),arr,function(out){if(!got){got=true;islShow('正在回复…')}w.innerHTML=fmt(out);box.scrollTop=box.scrollHeight},{cc:true});
     b.chat.push({role:'assistant',content:r.text,ts:tb});await bkSave();
@@ -3785,9 +3792,10 @@ async function genNote(){
 $('hSub').onclick=function(){var l=pick(LINES[slot()]);this.textContent=l};
 
 /* 剩余用量（本地估算） */
-var PRICE={'claude-haiku-5-5':[0.1,0.5],'claude-sonnet-5-5':[2,10],'claude-opus-5-5':[4,20],'claude-fable-5-2':[15,75],'claude-sonnet-4-5-20250929':[3,15],'claude-sonnet-4-6':[3,15],'claude-opus-4-6':[5,25]};
-function addCost(model,inp,cr,cw,out,srch){
-  var p=PRICE[model]||[4,20],c=(inp*p[0]+cr*p[0]*.1+cw*p[0]*1.25+out*p[1])/1e6+(srch||0)*.01;
+var PRICE={'claude-haiku-5-5':[0.1,0.5],'claude-sonnet-5-5':[2,10],'claude-opus-5-5':[4,20],'claude-fable-5-2':[8,40],'claude-sonnet-4-5-20250929':[3,15],'claude-sonnet-4-6':[3,15],'claude-opus-4-6':[5,25]};
+function cacheRate(m){return/fable-5-[12]/.test(m)?.025:/(opus|sonnet)-5-[56]|astra/.test(m)?.05:.1} // 读缓存是原价的几成
+function addCost(model,inp,cr,cw,out,srch,cw1){ // cw1：cw 里存 1 小时的那部分，2 倍价
+  var p=PRICE[model]||[4,20],k=/haiku-5-5/.test(model)&&inp+cr+cw>1e5?5:1,c=k*(inp*p[0]+cr*p[0]*cacheRate(model)+cw*p[0]*1.25+(cw1||0)*p[0]*.75+out*p[1])/1e6+(srch||0)*.01;
   cfg.spent=(cfg.spent||0)+c;save('pc_cfg',cfg);renderBal()}
 /* GPT 的余额单独记：[输入, 缓存输入, 输出] 美元/百万 token（2026-12 官网价） */
 var OPRICE={'gpt-5.6-sol':[5,.5,30],'gpt-6.3-astra':[8,.4,40]};
@@ -3874,11 +3882,28 @@ $('bAsk').onclick=function(){
 var mem=load('pc_mem',{main:'',mainAt:0,diary:'',diaryOld:[],cards:[],lastTs:0});
 if(!mem.cards)mem.cards=[];if(!mem.diaryOld)mem.diaryOld=[];
 function saveMem(){save('pc_mem',mem);if(typeof sySoon==='function')sySoon()}
-function withCache(system,messages){
-  var ms=messages.map(function(m){return{role:m.role,content:m.content}}),last=ms[ms.length-1];
-  if(last){var c=typeof last.content==='string'?[{type:'text',text:last.content}]:last.content.slice();
-    c[c.length-1]=Object.assign({},c[c.length-1],{cache_control:{type:'ephemeral'}});last.content=c}
-  return{sys:[{type:'text',text:system,cache_control:{type:'ephemeral'}}],ms:ms}}
+/* 缓存留 5 分钟还是 1 小时：1 小时的存一次贵一些（原价 2 倍，5 分钟的是 1.25 倍），但隔一阵再回话不用重存。
+   看最近 300 句之间隔多久，挑算下来便宜的那种；一阵聊天没断过就不换，换了要重存 */
+var cacheT=null;
+function cacheTtl(){
+  var now=Date.now();if(cacheT&&now-cacheT.at<36e5){cacheT.at=now;return cacheT.v}
+  var ts=[],far=0,mid=0;convs.forEach(function(c){(c.msgs||[]).forEach(function(m){if(m.role==='user'&&m.ts)ts.push(m.ts)})});
+  ts.sort(function(a,b){return b-a});ts=ts.slice(0,300);
+  for(var i=1;i<ts.length;i++){var g=ts[i-1]-ts[i];if(g>=36e5)far++;else if(g>=3e5)mid++}
+  cacheT={at:now,v:ts.length<20||1.2*mid>=.75*far+.02*ts.length?'1h':'5m'};return cacheT.v}
+/* 最多 4 个存档点：系统提示词每段末尾各一个（最多 3 段），聊天记录末尾一个。一次性的小任务（opt.cc 没开）不存，存了也没人读 */
+function withCache(system,messages,opt){opt=opt||{};
+  var ms=messages.map(function(m){return{role:m.role,content:m.content}}),sys=(Array.isArray(system)?system:[system]).filter(Boolean).map(function(t){return{type:'text',text:t}});
+  if(!opt.cc)return{sys:sys,ms:ms};
+  var n=opt._n||0,ttl=cacheTtl(),mk=function(t){return t==='1h'?{type:'ephemeral',ttl:'1h'}:{type:'ephemeral'}};
+  sys.forEach(function(b){b.cache_control=mk(ttl)});
+  function arr(i){var c=ms[i].content;return ms[i].content=typeof c==='string'?[{type:'text',text:c}]:c.slice()}
+  var L=ms.length-1,at=L;if(L<0)return{sys:sys,ms:ms};
+  // 带图的那句下次只剩文字，存了用不上：存档点退回上一句她说的话
+  if(!n&&Array.isArray(ms[L].content)&&ms[L].content.some(function(b){return b.type==='image'}))at=L-2;
+  if(at>=0){var c=arr(at);c[c.length-1]=Object.assign({},c[c.length-1],{cache_control:mk(n?'5m':ttl)})} // 翻技能的中间结果下一句就不带了，短存就够
+  if(opt.tail&&L-2*n>=0)arr(L-2*n).push({type:'text',text:opt.tail}); // 每句都变的东西放在存档点后面
+  return{sys:sys,ms:ms}}
 function segOf(d){var hr=d.getHours();return hr>=5&&hr<11?'早上':hr>=11&&hr<14?'中午':hr>=14&&hr<18?'下午':hr>=18&&hr<23?'晚上':'深夜'}
 function narKey(){
   var d=new Date(),sg=segOf(d),gap=mem.lastTs?Date.now()-mem.lastTs:1e13,gt=gap<1800000?0:gap<21600000?1:2,w='';
@@ -4012,7 +4037,10 @@ function recall(text,c){
 var SOFT=20000,KEEPN=30,FRAME=8000,packing={};
 function frameKey(ts){if(!ts)return'old';var d=new Date(ts);return d.toDateString()+segOf(d)}
 function unsum(c){return c.msgs.slice(c.sumUpTo).reduce(function(a,m){return a+(m.content||'').length},0)}
-function maybeCompress(c){if(c.msgs.length-c.sumUpTo>KEEPN&&unsum(c)>SOFT)compress(c,KEEPN)}
+function maybeCompress(c){
+  if(c.msgs.length-c.sumUpTo<=KEEPN||unsum(c)<=SOFT)return;
+  var kept=c.msgs.slice(-KEEPN).reduce(function(a,m){return a+(m.content||'').length},0);
+  if(unsum(c)-kept>=Math.max(12000,kept*.5))compress(c,KEEPN)} // 攒够一批再整理：每整理一次，缓存都要整个重存
 function parseJ(s){try{var a=s.indexOf('{'),b=s.lastIndexOf('}');return JSON.parse(s.slice(a,b+1))}catch(e){return null}}
 async function compress(c,keep){
   if(packing[c.id])return false;packing[c.id]=1;var did=false;
@@ -4252,7 +4280,7 @@ $('i-ok').onclick=function(){
   if(mem.cards.length>1500){mem.cards.sort(function(a,b){return b.sal-a.sal||b.ts-a.ts});mem.cards=mem.cards.slice(0,1500)}
   saveMem();renderCards();IMP.cands=[];impRenderList();$('i-prog').textContent='';$('isheet').hidden=true;toast('收下了 '+n+' 张记忆卡片 📒',2400)};
 /* 设置 */
-var APP_VER='12/27 · 开屏动画';
+var APP_VER='12/29 · 省钱缓存';
 (function(){try{var L='auto';try{L=localStorage.getItem('pc_layout')||'auto'}catch(e){}if(L==='on'||(L==='auto'&&matchMedia('(min-width:700px) and (pointer:fine)').matches)){var sc=document.createElement('script');sc.src='desktop.js?v='+encodeURIComponent(APP_VER);sc.defer=true;document.head.appendChild(sc)}else{var mp=document.createElement('script');mp.src='mobile-purple.js?v='+encodeURIComponent(APP_VER);document.head.appendChild(mp)}}catch(e){}})();
 function syncCodexSettingsUI(){$('f-codexbox').hidden=$('f-prov').value!=='codex'}
 async function codexCheck(fromForm,quiet){
