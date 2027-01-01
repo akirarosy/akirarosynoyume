@@ -43,7 +43,7 @@ aside{background:linear-gradient(160deg,var(--g1),var(--g2));-webkit-backdrop-fi
 .hist{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:8px 8px 8px 12px;border-radius:12px;color:var(--mute);cursor:pointer}
 .hist span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .hist.on{background:var(--track);color:var(--ink)}
-.del{color:var(--mute);padding:2px 8px;border-radius:8px}
+.del{color:var(--mute);padding:2px 8px;border-radius:8px}.hist .exp1{margin-left:auto;color:var(--mute);padding:2px 6px;border-radius:8px;font-size:15px;line-height:1}.hist span{flex:1;min-width:0}
 .none{color:var(--mute);padding:0 12px}
 .memb{margin-top:auto;margin-bottom:env(safe-area-inset-bottom,0px);flex:none;display:grid;grid-template-columns:auto 1fr;grid-template-rows:auto auto;column-gap:10px;align-items:center;text-align:left;padding:10px 12px;border-radius:16px;background:var(--track);color:var(--ink)}
 .memb span{grid-row:1/3;font-size:22px}
@@ -593,6 +593,7 @@ var s=document.createElement('script');s.src='home-open.js?v='+encodeURIComponen
 <label>天气特效<select id="f-wfx" style="width:100%;box-sizing:border-box;border:1px solid var(--line);border-radius:14px;background:var(--bg);padding:10px 12px;color:var(--ink)"><option value="auto">跟着真实天气（需要先在主页点开气温）</option><option value="off">关掉</option><option value="clear">预览 · 晴天光网</option><option value="cloudy">预览 · 多云</option><option value="rain">预览 · 中雨</option><option value="heavy">预览 · 大雨</option><option value="snow">预览 · 飘雪</option><option value="blizzard">预览 · 大雪</option><option value="fog">预览 · 雾</option><option value="storm">预览 · 雷雨</option></select></label>
 <small style="display:block;margin:-4px 0 10px;color:var(--mute)">特效来自 Corvus Weather FX（CC BY-NC-SA 4.0），只在 Home 页、页面开着时才动</small>
 <label class="chk"><input type="checkbox" id="f-note"> 让小猫头鹰在主页写便签（用 Haiku，每个时段最多一次，一次不到 0.1 美分）</label>
+<button class="ghost" id="expMd" type="button">📤 导出全部聊天记录</button><small style="display:block;margin:-4px 0 10px;color:var(--mute)">存成 .md 文件，能直接打开看。只导出一段：在对话列表里点那段旁边的 ⤓</small>
 <div class="row2"><button class="ghost" id="exp">导出备份</button><button class="ghost" id="imp">导入备份</button><input id="file" type="file" accept="application/json" hidden></div>
 <div id="f-pthw" hidden><label>手机版配色<select id="f-pth" style="width:100%;box-sizing:border-box;border:1px solid var(--line);border-radius:14px;background:var(--bg);padding:10px 12px;color:var(--ink)"><option value="pudding">布丁（原来的）</option><option value="purple">紫色 · 线稿月季（日间 / 夜间跟随系统）</option></select></label>
 <small style="display:block;margin:-4px 0 10px;color:var(--mute)">切换立刻生效，只对这台设备有效</small></div>
@@ -2204,7 +2205,7 @@ function renderConv(){
   cur.msgs.forEach(function(m){add(m.role==='user'?'me':'',m.role==='user'?meHtml(m):fmt(m.content)+srcHtml(m.srcs),false,m.ts)});
 }
 function renderList(){
-  var h='';convs.forEach(function(c){if(chOf(c)!==chan.k)return;h+='<div class="hist'+(c===cur?' on':'')+'" data-id="'+c.id+'"><span>'+esc(c.title)+'</span><button class="del" aria-label="删除">✕</button></div>'});
+  var h='';convs.forEach(function(c){if(chOf(c)!==chan.k)return;h+='<div class="hist'+(c===cur?' on':'')+'" data-id="'+c.id+'"><span>'+esc(c.title)+'</span><button class="exp1" aria-label="导出这段对话" title="导出这段对话">⤓</button><button class="del" aria-label="删除">✕</button></div>'});
   $('list').innerHTML=h||'<p class="none">还没有对话</p>'}
 function side(open){$('side').classList.toggle('open',open);$('scrim').classList.toggle('open',open)}
 $('menu').onclick=function(){side(true)};$('scrim').onclick=function(){side(false)};
@@ -2212,6 +2213,7 @@ $('new').onclick=function(){cur=null;renderConv();renderList();$('foot').textCon
 $('list').addEventListener('click',function(e){
   var h=e.target.closest('.hist');if(!h)return;
   var c=convs.filter(function(x){return String(x.id)===h.dataset.id})[0];if(!c)return;
+  if(e.target.closest('.exp1')){mdSave(convMd([c]),'聊天记录-'+c.title);return}
   if(e.target.closest('.del')){
     if(!confirm('删除这段对话？'))return;
     syDel('c',c.id);convs.splice(convs.indexOf(c),1);if(cur===c)cur=null;saveAll();renderConv();renderList();return}
@@ -2453,7 +2455,9 @@ document.addEventListener('click',function(e){if(!mpop.hidden&&!mpop.contains(e.
 var app=document.querySelector('.app'),tabBtns=[].slice.call(document.querySelectorAll('#tabs button')),G=greet();
 var SUBS=['新的一天，想聊点什么？','该吃点东西了，吃完再聊也行。','下午好，歇一会儿也没关系。','今天辛苦了，我在这里。'];
 function bucketOf(){var hr=new Date().getHours();return hr>=5&&hr<11?0:hr>=11&&hr<14?1:hr>=14&&hr<18?2:3}
+var chatLeft=0,CHAT_BACK=10*60*1000; // 离开 Chat 不到 10 分钟，点 Chat 直接回对话，不再放玫瑰开屏
 function go(v){if(v==='book')v='home'; // 读书房已经去掉了
+  if(document.body.dataset.v==='chat'&&v!=='chat'&&v!=='gate')chatLeft=Date.now();else if(v==='chat'||v==='gate')chatLeft=0;
   app.dataset.v=v;document.body.dataset.v=v;$('vHome').hidden=v!=='home';$('vChat').hidden=v!=='chat';$('vGate').hidden=v!=='gate';$('vBook').hidden=v!=='book';$('vFoot').hidden=v!=='foot';$('vGame').hidden=v!=='game';$('vPlay').hidden=v!=='play';if(typeof wfxSync==='function')setTimeout(wfxSync,0);
   tabBtns.forEach(function(b){b.classList.toggle('on',b.dataset.v===v||(v==='gate'&&b.dataset.v==='chat'))});
   if(gateUI&&v!=='gate')gateUI.run(false);
@@ -2889,7 +2893,7 @@ function renderHome(){
     $('hCont').innerHTML='<button class="hc glass" data-act="cont" data-id="'+c.id+'"><b>'+esc(c.title)+'</b><span>'+esc(last.slice(0,90))+'</span></button>'}
   else $('hCont').innerHTML='<button class="hc glass" data-act="new"><b>开始第一次对话</b><span>点这里，去聊天页写点什么。</span></button>';
 }
-tabBtns.forEach(function(b){b.addEventListener('click',function(){go(b.dataset.v==='chat'?'gate':b.dataset.v)})});
+tabBtns.forEach(function(b){b.addEventListener('click',function(){var v=b.dataset.v;if(v==='chat')v=chatLeft&&Date.now()-chatLeft<CHAT_BACK?'chat':'gate';go(v)})});
 $('hHello').onclick=function(){G=greet();renderHome()};
 $('vHome').addEventListener('keydown',function(e){if(e.target.id==='plCity'&&e.key==='Enter'){e.preventDefault();cityGeo()}});
 $('gear2').onclick=function(){openSheet()};
@@ -4299,7 +4303,7 @@ $('i-ok').onclick=function(){
   if(mem.cards.length>1500){mem.cards.sort(function(a,b){return b.sal-a.sal||b.ts-a.ts});mem.cards=mem.cards.slice(0,1500)}
   saveMem();renderCards();IMP.cands=[];impRenderList();$('i-prog').textContent='';$('isheet').hidden=true;toast('收下了 '+n+' 张记忆卡片 📒',2400)};
 /* 设置 */
-var APP_VER='12/31 · 技能留存';
+var APP_VER='1/1 · 导出聊天';
 (function(){try{var L='auto';try{L=localStorage.getItem('pc_layout')||'auto'}catch(e){}if(L==='on'||(L==='auto'&&matchMedia('(min-width:700px) and (pointer:fine)').matches)){var sc=document.createElement('script');sc.src='desktop.js?v='+encodeURIComponent(APP_VER);sc.defer=true;document.head.appendChild(sc)}else{var mp=document.createElement('script');mp.src='mobile-purple.js?v='+encodeURIComponent(APP_VER);document.head.appendChild(mp)}}catch(e){}})();
 function syncCodexSettingsUI(){$('f-codexbox').hidden=$('f-prov').value!=='codex'}
 async function codexCheck(fromForm,quiet){
@@ -4354,6 +4358,34 @@ $('tidy').onclick=async function(){
   }catch(err){alert(err instanceof TypeError?'连不上服务器。':err.message)}
   b.disabled=false;b.textContent='从当前对话整理记忆本';
 };
+/* 导出聊天记录：Markdown，人能直接读。一段对话一个文件，或者全部放一个文件里按聊天入口分开 */
+function mdTime(t){if(!t)return'';var d=new Date(t);return ymd(d)+' '+hm(d)}
+function convMd(list,all){
+  var out=[],now=mdTime(Date.now());
+  if(all)out.push('# 聊天记录（全部）','','> 导出于 '+now+' · 共 '+list.length+' 段对话','');
+  CHS.forEach(function(ch){
+    var cs=list.filter(function(c){return chOf(c)===ch.k});if(!cs.length)return;
+    if(all)out.push('# '+ch.n+'（'+cs.length+' 段）','');
+    cs.forEach(function(c){
+      var ms=c.msgs||[],h=all?'##':'#';
+      out.push(h+' '+(c.title||'（没有标题）'),'','> '+ch.n+' · '+(ms.length?mdTime(ms[0].ts)+' 开始 · ':'')+ms.length+' 条'+(all?'':' · 导出于 '+now),'');
+      ms.forEach(function(m){
+        var me=m.role==='user';
+        out.push(h+'# '+(me?'我':ch.n)+(m.ts?' · '+mdTime(m.ts):''),'');
+        if(m.content)out.push(m.content,'');
+        if(m.imgs&&m.imgs.length)out.push('*（附图 '+m.imgs.length+' 张）*','');
+        if(m.thought)out.push('> 💭 心里想：'+m.thought.replace(/\n/g,'\n> '),'');
+        if(m.srcs&&m.srcs.length)out.push('来源：'+m.srcs.map(function(x){return'['+String(x.t||x.u).replace(/[\[\]]/g,'')+']('+x.u+')'}).join(' · '),'')});
+      out.push('---','')})});
+  return out.join('\n')}
+function mdSave(text,name){
+  name=String(name||'聊天记录').replace(/[\\/:*?"<>|\n\r\t]+/g,' ').trim().slice(0,60)+'-'+ymd(new Date()).replace(/-/g,'')+'.md';
+  var blob=new Blob([text],{type:'text/markdown;charset=utf-8'});
+  try{var f=new File([blob],name,{type:'text/markdown'});
+    if(matchMedia('(pointer:coarse)').matches&&navigator.canShare&&navigator.canShare({files:[f]})){navigator.share({files:[f],title:name}).catch(function(e){if(e&&e.name!=='AbortError')mdDl(blob,name)});return}}catch(e){}
+  mdDl(blob,name)}
+function mdDl(blob,name){var a=document.createElement('a'),u=URL.createObjectURL(blob);a.href=u;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(function(){URL.revokeObjectURL(u)},4000);toast('导出好了：'+name,2400)}
+$('expMd').onclick=function(){var l=convs.filter(function(c){return c.msgs&&c.msgs.length});if(!l.length){toast('还没有聊天记录',1800);return}mdSave(convMd(l,true),'聊天记录-全部')};
 $('exp').onclick=function(){
   var blob=new Blob([JSON.stringify({persona:cfg.persona,memory:cfg.memory,convs:convs,mem:mem},null,1)],{type:'application/json'});
   var a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='pudding-chat-backup.json';document.body.appendChild(a);a.click();a.remove()};
